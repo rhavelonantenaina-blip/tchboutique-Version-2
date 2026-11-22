@@ -1,0 +1,965 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Columns2, Menu, Moon, ShoppingBag, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import type {
+  CatalogSnapshot,
+  Customer,
+  Order,
+  Product,
+  ProductVariant,
+  PublicClientAccount,
+  PublicStaffUser,
+  Store,
+} from '../../shared/types.ts';
+import { BackOfficeView } from './components/BackOfficeView.tsx';
+import { B2BPortalView } from './components/B2BPortalView.tsx';
+import { CartDrawer, type CartItem } from './components/CartDrawer.tsx';
+import { ClientAccountView } from './components/ClientAccountView.tsx';
+import { CompareProductsView } from './components/CompareProductsView.tsx';
+import { HelpCenterView } from './components/HelpCenterView.tsx';
+import { LocalSeoGuideView } from './components/LocalSeoGuideView.tsx';
+import { MarketplaceView } from './components/MarketplaceView.tsx';
+import { NavbarLiveSearch } from './components/NavbarLiveSearch.tsx';
+import { NavbarNotifications } from './components/NavbarNotifications.tsx';
+import { PosView } from './components/PosView.tsx';
+import { ProductDetailView } from './components/ProductDetailView.tsx';
+import { StoresDirectoryView } from './components/StoresDirectoryView.tsx';
+import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
+import { apiRequest } from './lib/api.ts';
+import { syncCatalogWithLocalCache } from './lib/localDb.ts';
+import { buildSearchUrl, parseRoute, type AppRoute } from './lib/router.ts';
+import { applyRouteSeo } from './lib/seo.ts';
+
+const CART_STORAGE_KEY = 'tb_cart_v1';
+const FAV_PRODUCTS_KEY = 'tb_fav_products_v1';
+const FAV_STORES_KEY = 'tb_fav_stores_v1';
+const COMPARE_STORAGE_KEY = 'tb_compare_v1';
+const THEME_STORAGE_KEY = 'tb_theme_v1';
+const MAX_COMPARE_ITEMS = 3;
+
+export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search),
+  );
+  const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [staffUser, setStaffUser] = useState<PublicStaffUser | null>(null);
+  const [clientAccount, setClientAccount] = useState<PublicClientAccount | null>(null);
+  const [clientCustomer, setClientCustomer] = useState<Customer | null>(null);
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(CART_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoriteProductIds, setFavoriteProductIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(FAV_PRODUCTS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoriteStoreIds, setFavoriteStoreIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(FAV_STORES_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [compareProductIds, setCompareProductIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(COMPARE_STORAGE_KEY);
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, MAX_COMPARE_ITEMS) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [compareLimitNotice, setCompareLimitNotice] = useState<string | null>(null);
+  const compareNoticeTimerRef = useRef<number | null>(null);
+  const [recentOrders, setRecentOrders] = useState<Order[]>([]);
+  const [notificationsRefreshKey, setNotificationsRefreshKey] = useState(0);
+  const isOnline = useOnlineStatus();
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return document.documentElement.classList.contains('dark');
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [darkMode]);
+
+  const navigate = useCallback((url: string) => {
+    window.history.pushState({}, '', url);
+    setRoute(parseRoute(window.location.pathname, window.location.search));
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseRoute(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FAV_PRODUCTS_KEY, JSON.stringify(favoriteProductIds));
+    } catch {
+      // ignore
+    }
+  }, [favoriteProductIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FAV_STORES_KEY, JSON.stringify(favoriteStoreIds));
+    } catch {
+      // ignore
+    }
+  }, [favoriteStoreIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(compareProductIds));
+    } catch {
+      // ignore
+    }
+  }, [compareProductIds]);
+
+  useEffect(() => {
+    return () => {
+      if (compareNoticeTimerRef.current !== null) {
+        window.clearTimeout(compareNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const refreshSnapshot = useCallback(async (forceRefresh = false) => {
+    try {
+      const { snapshot: loaded } = await syncCatalogWithLocalCache(
+        () => apiRequest<CatalogSnapshot>('/public/snapshot'),
+        forceRefresh,
+      );
+      setSnapshot(loaded);
+      setSyncError(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Erreur de synchronisation du catalogue.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSnapshot(false);
+    void apiRequest<{ user: PublicStaffUser }>('/auth/me')
+      .then((res) => setStaffUser(res.user))
+      .catch(() => undefined);
+    void apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me')
+      .then((res) => {
+        setClientAccount(res.account);
+        setClientCustomer(res.customer);
+        setFavoriteProductIds(res.account.favoriteProductIds);
+        setFavoriteStoreIds(res.account.favoriteStoreIds);
+      })
+      .catch(() => undefined);
+  }, [refreshSnapshot]);
+
+  useEffect(() => {
+    applyRouteSeo(route, snapshot);
+  }, [route, snapshot]);
+
+  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
+
+  function handleAddToCart(
+    product: Product,
+    variant: ProductVariant,
+    store: Store,
+    qty: number,
+    openDrawer = true,
+  ) {
+    setCart((prev) => {
+      const idx = prev.findIndex((i) => i.variant.id === variant.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], quantity: next[idx].quantity + qty };
+        return next;
+      }
+      return [...prev, { product, variant, store, quantity: qty }];
+    });
+    if (openDrawer) setCartOpen(true);
+  }
+
+  function handleUpdateCartQty(variantId: string, delta: number) {
+    setCart((prev) =>
+      prev
+        .map((item) => (item.variant.id === variantId ? { ...item, quantity: item.quantity + delta } : item))
+        .filter((item) => item.quantity > 0),
+    );
+  }
+
+  function handleSwitchCartVariant(oldVariantId: string, newVariant: ProductVariant) {
+    setCart((prev) =>
+      prev.map((item) => (item.variant.id === oldVariantId ? { ...item, variant: newVariant } : item)),
+    );
+  }
+
+  function handleRemoveFromCart(variantId: string) {
+    setCart((prev) => prev.filter((item) => item.variant.id !== variantId));
+  }
+
+  async function handleToggleFavoriteProduct(productId: string) {
+    setFavoriteProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [productId, ...prev],
+    );
+    if (clientAccount) {
+      await apiRequest<{ favoriteProductIds: string[] }>(`/client/favorites/products/${productId}`, {
+        method: 'POST',
+      })
+        .then((res) => setFavoriteProductIds(res.favoriteProductIds))
+        .catch(() => undefined);
+    }
+  }
+
+  async function handleToggleFavoriteStore(storeId: string) {
+    setFavoriteStoreIds((prev) =>
+      prev.includes(storeId) ? prev.filter((id) => id !== storeId) : [storeId, ...prev],
+    );
+    if (clientAccount) {
+      await apiRequest<{ favoriteStoreIds: string[] }>(`/client/favorites/stores/${storeId}`, {
+        method: 'POST',
+      })
+        .then((res) => setFavoriteStoreIds(res.favoriteStoreIds))
+        .catch(() => undefined);
+    }
+  }
+
+  function showCompareLimitAlert(msg: string) {
+    setCompareLimitNotice(msg);
+    if (compareNoticeTimerRef.current !== null) {
+      window.clearTimeout(compareNoticeTimerRef.current);
+    }
+    compareNoticeTimerRef.current = window.setTimeout(() => {
+      setCompareLimitNotice(null);
+    }, 3200);
+  }
+
+  function handleToggleCompareProduct(productId: string) {
+    setCompareProductIds((prev) => {
+      if (prev.includes(productId)) {
+        return prev.filter((id) => id !== productId);
+      }
+      if (prev.length >= MAX_COMPARE_ITEMS) {
+        showCompareLimitAlert(
+          'Vous pouvez comparer jusqu’à 3 produits maximum. Retirez un article pour en ajouter un autre.',
+        );
+        return prev;
+      }
+      return [...prev, productId];
+    });
+  }
+
+  function handleAddCompareProduct(productId: string) {
+    setCompareProductIds((prev) => {
+      if (prev.includes(productId)) return prev;
+      if (prev.length >= MAX_COMPARE_ITEMS) {
+        showCompareLimitAlert(
+          'Vous pouvez comparer jusqu’à 3 produits maximum. Retirez un article pour en ajouter un autre.',
+        );
+        return prev;
+      }
+      return [...prev, productId];
+    });
+  }
+
+  function handleRemoveCompareProduct(productId: string) {
+    setCompareProductIds((prev) => prev.filter((id) => id !== productId));
+  }
+
+  function handleClearCompare() {
+    setCompareProductIds([]);
+  }
+
+  const navItems: { label: string; url: string; active: boolean }[] = [
+    { label: 'Accueil', url: '/', active: route.view === 'marketplace' },
+    { label: 'Catalogue', url: '/catalogue', active: (route.view === 'catalog' && !route.promoOnly) || route.view === 'search' || route.view === 'product' },
+    { label: 'Boutiques', url: '/boutiques', active: route.view === 'stores' || route.view === 'store' },
+    { label: 'B2B', url: '/b2b', active: route.view === 'b2b' },
+    { label: 'Promotions', url: '/promotions', active: route.view === 'catalog' && Boolean(route.promoOnly) },
+    { label: `Favoris (${favoriteProductIds.length})`, url: '/favoris', active: route.view === 'favorites' },
+    { label: 'Commandes', url: '/commandes', active: route.view === 'orders' },
+    { label: clientAccount ? 'Compte' : 'Connexion', url: '/compte', active: route.view === 'account' },
+  ];
+
+  const isMarketplaceHome = route.view === 'marketplace';
+
+  return (
+    <div
+      className={
+        isMarketplaceHome
+          ? 'tb-home-canvas flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
+          : 'flex min-h-screen flex-col bg-[#F8FAFC] text-[#0A2540] dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200'
+      }
+    >
+      {/* Slim Top Utility & Announcement Strip */}
+      <div className="border-b border-white/10 bg-[#061A2C] text-[11px] text-slate-300 dark:border-slate-800 dark:bg-slate-950">
+        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-1.5 sm:px-6 lg:px-8">
+          <p className="truncate font-medium">
+            <span className="font-semibold text-[#FACC15]">BIENVENUE10</span> : -10% dès 50 000 Ar · Retrait gratuit 2h à Antananarivo &amp; Fianarantsoa
+          </p>
+          <div className="flex shrink-0 items-center gap-4">
+            <button
+              type="button"
+              onClick={() => navigate('/aide')}
+              className="hidden sm:inline hover:text-white transition-colors"
+            >
+              Aide &amp; SAV
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/pos')}
+              className={`hidden md:inline hover:text-white transition-colors ${route.view === 'pos' ? 'font-semibold text-[#22C55E]' : ''}`}
+            >
+              Caisse POS
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className={`hidden md:inline hover:text-white transition-colors ${route.view === 'admin' ? 'font-semibold text-[#60A5FA]' : ''}`}
+            >
+              Back-Office
+            </button>
+            <div
+              data-testid="connectivity-indicator"
+              role="status"
+              aria-live="polite"
+              title={
+                isOnline
+                  ? 'Connexion Internet active — commandes disponibles'
+                  : 'Hors-ligne — validation de commande désactivée'
+              }
+              className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${
+                isOnline ? 'text-emerald-400' : 'text-red-400'
+              }`}
+            >
+              {isOnline ? (
+                <Wifi className="h-3 w-3 shrink-0" />
+              ) : (
+                <WifiOff className="h-3 w-3 shrink-0 animate-pulse" />
+              )}
+              <span>{isOnline ? 'En ligne' : 'Hors-ligne'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Editorial Sticky Header */}
+      <header
+        className={
+          isMarketplaceHome
+            ? 'sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 text-[#0A2540] backdrop-blur-md shadow-[0_1px_12px_rgba(10,37,64,0.04)] dark:border-slate-800 dark:bg-slate-950/95 dark:text-slate-100 transition-colors duration-200'
+            : darkMode
+              ? 'sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 text-slate-100 backdrop-blur-md shadow-sm transition-colors duration-200'
+              : 'sticky top-0 z-40 border-b border-white/10 bg-[#0A2540] text-white shadow-sm transition-colors duration-200'
+        }
+      >
+        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Menu principal"
+              className={
+                isMarketplaceHome
+                  ? 'rounded-lg p-1.5 text-[#0A2540] hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800 lg:hidden'
+                  : 'rounded-lg p-1.5 text-slate-200 hover:bg-white/10 dark:hover:bg-slate-800 lg:hidden'
+              }
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/');
+              }}
+              className={`font-display text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0 ${
+                isMarketplaceHome ? 'text-[#0A2540] dark:text-white' : 'text-white'
+              }`}
+            >
+              Tech<span className={isMarketplaceHome ? 'text-[#2563EB] dark:text-[#60A5FA]' : 'text-[#FACC15]'}>Boutique</span>
+            </a>
+          </div>
+
+          <nav
+            className={`hidden lg:flex items-center gap-5 text-[13px] font-medium ${
+              isMarketplaceHome ? 'text-slate-600 dark:text-slate-300' : 'text-slate-300'
+            }`}
+          >
+            {navItems.map((item) => (
+              <a
+                key={item.url}
+                href={item.url}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(item.url);
+                }}
+                className={`whitespace-nowrap shrink-0 py-1 transition-colors duration-150 ${
+                  isMarketplaceHome
+                    ? `hover:text-[#0A2540] dark:hover:text-white ${
+                        item.active
+                          ? 'font-semibold text-[#0A2540] dark:text-white border-b-2 border-[#0A2540] dark:border-[#60A5FA]'
+                          : 'border-b-2 border-transparent'
+                      }`
+                    : `hover:text-white ${
+                        item.active
+                          ? 'font-semibold text-white border-b-2 border-[#FACC15]'
+                          : 'border-b-2 border-transparent'
+                      }`
+                }`}
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <NavbarLiveSearch
+              snapshot={snapshot}
+              isLightHeader={isMarketplaceHome && !darkMode}
+              onSelectProduct={(productId) => navigate(`/produit/${productId}`)}
+              onOpenFullSearch={(q) => navigate(buildSearchUrl({ query: q }))}
+              className="hidden md:block w-48 xl:w-64"
+            />
+
+            <NavbarNotifications
+              snapshot={snapshot}
+              clientAccount={clientAccount}
+              recentOrders={recentOrders}
+              isLightHeader={isMarketplaceHome && !darkMode}
+              darkMode={darkMode}
+              notificationsRefreshKey={notificationsRefreshKey}
+              onNavigate={navigate}
+            />
+
+            <button
+              type="button"
+              data-testid="theme-toggle"
+              aria-label={darkMode ? 'Activer le mode clair' : 'Activer le mode sombre'}
+              aria-pressed={darkMode}
+              title={darkMode ? 'Passer au mode clair' : 'Passer au mode sombre'}
+              onClick={() => setDarkMode((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
+                darkMode
+                  ? 'border-slate-700 bg-slate-800/90 text-amber-300 hover:bg-slate-700'
+                  : isMarketplaceHome
+                    ? 'border-slate-200 bg-slate-50 text-[#0A2540] hover:bg-slate-100'
+                    : 'border-white/20 bg-white/10 text-slate-100 hover:bg-white/20'
+              }`}
+            >
+              {darkMode ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden xl:inline">{darkMode ? 'Clair' : 'Sombre'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ${
+                isMarketplaceHome && !darkMode
+                  ? 'bg-[#0A2540] text-white hover:bg-[#2563EB]'
+                  : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5 text-[#FACC15]" />
+              Panier ({cartCount})
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile live search bar inside navigation header */}
+        <div className="border-t border-black/5 dark:border-slate-800 px-4 py-2 md:hidden">
+          <NavbarLiveSearch
+            snapshot={snapshot}
+            isLightHeader={isMarketplaceHome && !darkMode}
+            onSelectProduct={(productId) => navigate(`/produit/${productId}`)}
+            onOpenFullSearch={(q) => navigate(buildSearchUrl({ query: q }))}
+          />
+        </div>
+
+        {/* Mobile Drawer Menu */}
+        {mobileMenuOpen && (
+          <div
+            className={
+              isMarketplaceHome
+                ? 'border-t border-white/80 bg-white/85 dark:border-slate-800 dark:bg-slate-900/95 px-4 py-4 backdrop-blur-xl lg:hidden'
+                : 'border-t border-white/10 bg-[#0A2540] dark:border-slate-800 dark:bg-slate-900 px-4 py-4 lg:hidden'
+            }
+          >
+            <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
+              {navItems.map((item) => (
+                <button
+                  key={item.url}
+                  type="button"
+                  onClick={() => navigate(item.url)}
+                  className={`rounded-xl px-3 py-2 text-left ${
+                    item.active
+                      ? 'bg-[#2563EB] text-white'
+                      : isMarketplaceHome
+                        ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
+                        : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => navigate('/aide')}
+                className={`rounded-xl px-3 py-2 text-left ${
+                  isMarketplaceHome
+                    ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
+                    : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
+                }`}
+              >
+                Aide &amp; SAV
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/pos')}
+                className={`rounded-xl px-3 py-2 text-left ${
+                  isMarketplaceHome
+                    ? 'bg-white/75 text-[#16A34A] dark:bg-slate-800 dark:text-emerald-400'
+                    : 'bg-white/5 text-emerald-300 dark:bg-slate-800/80'
+                }`}
+              >
+                Caisse POS
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className={`rounded-xl px-3 py-2 text-left ${
+                  isMarketplaceHome
+                    ? 'bg-white/75 text-[#2563EB] dark:bg-slate-800 dark:text-blue-400'
+                    : 'bg-white/5 text-blue-300 dark:bg-slate-800/80'
+                }`}
+              >
+                Back-Office
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Offline Warning Banner inside Header */}
+        {!isOnline && (
+          <div
+            data-testid="offline-banner"
+            role="alert"
+            className="border-t border-red-300/60 bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm dark:border-red-800 dark:bg-red-950/95 dark:text-red-100"
+          >
+            <div className="mx-auto flex max-w-[1400px] items-center justify-center gap-2 text-center">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>
+                Connexion perdue — Vous êtes actuellement hors-ligne. Les actions de commande et de paiement sont temporairement désactivées.
+              </span>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1">
+        {syncError ? (
+          <div className="mx-auto max-w-xl px-6 py-16 text-center">
+            <div className="tb-card p-8">
+              <h2 className="font-display text-lg font-bold text-[#0A2540] dark:text-slate-100">
+                Erreur de chargement catalogue
+              </h2>
+              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{syncError}</p>
+              <button
+                type="button"
+                onClick={() => refreshSnapshot(true)}
+                className="tb-active-btn mt-4 rounded-xl px-5 py-2.5 text-xs font-semibold"
+              >
+                Réessayer la synchronisation
+              </button>
+            </div>
+          </div>
+        ) : !snapshot ? (
+          <div className="mx-auto max-w-[1320px] px-6 py-12">
+            <div className="h-72 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" />
+            <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="h-64 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" />
+              ))}
+            </div>
+          </div>
+        ) : route.view === 'account' || route.view === 'orders' ? (
+          <ClientAccountView
+            snapshot={snapshot}
+            recentOrders={recentOrders}
+            clientAccount={clientAccount}
+            clientCustomer={clientCustomer}
+            favoriteProductIds={favoriteProductIds}
+            favoriteStoreIds={favoriteStoreIds}
+            initialTab={route.view === 'orders' ? 'orders' : route.tab}
+            onClientAuthChanged={(acc, cust) => {
+              setClientAccount(acc);
+              setClientCustomer(cust);
+              if (acc) {
+                setFavoriteProductIds(acc.favoriteProductIds);
+                setFavoriteStoreIds(acc.favoriteStoreIds);
+              }
+              setNotificationsRefreshKey((k) => k + 1);
+            }}
+            onToggleFavoriteProduct={handleToggleFavoriteProduct}
+            onToggleFavoriteStore={handleToggleFavoriteStore}
+            onAddToCart={handleAddToCart}
+            onNavigate={navigate}
+          />
+        ) : route.view === 'b2b' ? (
+          <B2BPortalView
+            snapshot={snapshot}
+            clientAccount={clientAccount}
+            initialProductId={route.productId}
+            onNavigate={navigate}
+            onOrderConverted={(order) => {
+              setRecentOrders((prev) => [order, ...prev]);
+              setNotificationsRefreshKey((k) => k + 1);
+              void refreshSnapshot(true);
+            }}
+          />
+        ) : route.view === 'guides' || route.view === 'local_city' ? (
+          <LocalSeoGuideView
+            snapshot={snapshot}
+            mode={route.view}
+            citySlug={route.view === 'local_city' ? route.citySlug : undefined}
+            onNavigate={navigate}
+          />
+        ) : route.view === 'help' ? (
+          <HelpCenterView snapshot={snapshot} clientAccount={clientAccount} />
+        ) : route.view === 'stores' || route.view === 'store' ? (
+          <StoresDirectoryView
+            snapshot={snapshot}
+            selectedStoreSlug={route.view === 'store' ? route.slug : undefined}
+            favoriteStoreIds={favoriteStoreIds}
+            clientAccount={clientAccount}
+            onToggleFavoriteStore={handleToggleFavoriteStore}
+            onNavigate={navigate}
+            onAddToCart={(p, v, s, q) => handleAddToCart(p, v, s, q, true)}
+          />
+        ) : route.view === 'compare' ? (
+          <CompareProductsView
+            snapshot={snapshot}
+            compareProductIds={compareProductIds}
+            onAddCompareProduct={handleAddCompareProduct}
+            onRemoveCompareProduct={handleRemoveCompareProduct}
+            onClearCompare={handleClearCompare}
+            onBackToCatalog={() => navigate('/catalogue')}
+            onOpenProduct={(id) => navigate(`/produit/${id}`)}
+            onAddToCart={handleAddToCart}
+          />
+        ) : route.view === 'product' ? (
+          <ProductDetailView
+            snapshot={snapshot}
+            productId={route.id}
+            favoriteProductIds={favoriteProductIds}
+            compareProductIds={compareProductIds}
+            clientAccount={clientAccount}
+            onToggleFavorite={handleToggleFavoriteProduct}
+            onToggleCompare={handleToggleCompareProduct}
+            onOpenCompare={() => navigate('/comparateur')}
+            onBack={() => navigate('/catalogue')}
+            onOpenStore={(slug) => navigate(`/boutique/${slug}`)}
+            onOpenProduct={(id) => navigate(`/produit/${id}`)}
+            onOpenAccount={() => navigate('/compte')}
+            onOpenB2B={(pid) => navigate(`/b2b?produit=${pid}`)}
+            onAddToCart={handleAddToCart}
+          />
+        ) : route.view === 'pos' ? (
+          <PosView
+            snapshot={snapshot}
+            staffUser={staffUser}
+            onAuthenticated={setStaffUser}
+            onRefreshSnapshot={() => refreshSnapshot(true)}
+          />
+        ) : route.view === 'admin' ? (
+          <BackOfficeView
+            snapshot={snapshot}
+            staffUser={staffUser}
+            initialSection={route.section}
+            onAuthenticated={setStaffUser}
+            onLogout={() => setStaffUser(null)}
+            onRefreshSnapshot={() => refreshSnapshot(true)}
+          />
+        ) : (
+          <MarketplaceView
+            snapshot={snapshot}
+            activeView={route.view}
+            promoOnlyInitial={
+              route.view === 'catalog' || route.view === 'search' ? route.promoOnly : false
+            }
+            routeSlug={route.view === 'search' ? route.slug : undefined}
+            routeStoreSlug={route.view === 'search' ? route.storeSlug : undefined}
+            routeCategorySlug={route.view === 'search' ? route.categorySlug : undefined}
+            routeCity={route.view === 'search' ? route.city : undefined}
+            routeSeasonalTag={route.view === 'search' ? route.seasonalTag : undefined}
+            routeSort={route.view === 'search' ? route.sort : undefined}
+            routePage={route.view === 'search' ? route.page : undefined}
+            favoriteProductIds={favoriteProductIds}
+            compareProductIds={compareProductIds}
+            onToggleFavoriteProduct={handleToggleFavoriteProduct}
+            onToggleCompareProduct={handleToggleCompareProduct}
+            onOpenCompare={() => navigate('/comparateur')}
+            onNavigate={navigate}
+            onAddToCart={(p, v, s, q) => handleAddToCart(p, v, s, q, true)}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-slate-200 bg-[#F8FAFC] text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 transition-colors duration-200">
+        <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-3">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/');
+                }}
+                className="inline-block font-display text-lg font-extrabold tracking-tight text-[#0A2540] dark:text-white"
+              >
+                Tech<span className="text-[#2563EB] dark:text-[#60A5FA]">Boutique</span>
+              </a>
+              <p className="max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                Marketplace multi-boutiques à Madagascar réunissant informatique professionnelle, prêt-à-porter,
+                chaussures urbaines et formations numériques.
+              </p>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Paiements acceptés : MVola · Orange Money · Carte Bancaire · Retrait comptoir
+              </p>
+            </div>
+
+            <div>
+              <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0A2540] dark:text-slate-100">
+                Catalogue &amp; Offres
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs">
+                {[
+                  { label: 'Tout le catalogue', url: '/catalogue' },
+                  { label: 'Promotions & Ventes Flash', url: '/promotions' },
+                  { label: 'Nouveautés', url: '/recherche?tri=newest' },
+                  { label: 'Comparateur technique', url: '/comparateur' },
+                  { label: 'Mes favoris', url: '/favoris' },
+                ].map((link) => (
+                  <li key={link.url}>
+                    <a
+                      href={link.url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(link.url);
+                      }}
+                      className="transition-colors hover:text-[#2563EB] dark:hover:text-[#60A5FA]"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0A2540] dark:text-slate-100">
+                Boutiques &amp; Local
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs">
+                {[
+                  { label: 'Annuaire & Carte interactive', url: '/boutiques' },
+                  { label: 'Acheter à Antananarivo', url: '/acheter-a/antananarivo' },
+                  { label: 'Acheter à Fianarantsoa', url: '/acheter-a/fianarantsoa' },
+                  { label: 'Guides d’achat locaux', url: '/guides' },
+                ].map((link) => (
+                  <li key={link.url}>
+                    <a
+                      href={link.url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(link.url);
+                      }}
+                      className="transition-colors hover:text-[#2563EB] dark:hover:text-[#60A5FA]"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0A2540] dark:text-slate-100">
+                Services &amp; Espace Pro
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs">
+                {[
+                  { label: 'Portail B2B & Devis RFQ', url: '/b2b' },
+                  { label: 'Suivi des commandes', url: '/commandes' },
+                  { label: 'Centre d’aide & SAV', url: '/aide' },
+                  { label: 'Caisse POS', url: '/pos' },
+                  { label: 'Back-Office Marchand', url: '/admin' },
+                ].map((link) => (
+                  <li key={link.url}>
+                    <a
+                      href={link.url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(link.url);
+                      }}
+                      className="transition-colors hover:text-[#2563EB] dark:hover:text-[#60A5FA]"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <p>© {new Date().getFullYear()} TechBoutique — Techzone Madagascar. Tous droits réservés.</p>
+            <p>6 enseignes vérifiées · Click &amp; Collect 2h · Livraison régionale</p>
+          </div>
+        </div>
+      </footer>
+
+      {compareLimitNotice && (
+        <div
+          role="alert"
+          className="fixed top-20 right-4 z-50 flex max-w-sm items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950/95 dark:text-amber-100"
+        >
+          <span>{compareLimitNotice}</span>
+          <button
+            type="button"
+            onClick={() => setCompareLimitNotice(null)}
+            aria-label="Fermer"
+            className="rounded p-0.5 hover:bg-amber-200/50 dark:hover:bg-amber-900"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Global Sticky Comparison Tray (up to 3 items) */}
+      {snapshot &&
+        compareProductIds.length > 0 &&
+        route.view !== 'compare' &&
+        route.view !== 'pos' &&
+        route.view !== 'admin' && (
+          <div
+            data-testid="global-compare-bar"
+            className="fixed right-4 bottom-4 left-4 z-40 mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563EB]/60 bg-[#061A2C] px-4 py-3 text-white shadow-2xl dark:border-blue-500/50 dark:bg-slate-900"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#FACC15]">
+                <Columns2 className="h-4 w-4 shrink-0" />
+                Comparateur ({compareProductIds.length}/{MAX_COMPARE_ITEMS})
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {compareProductIds.map((pid) => {
+                  const prod = snapshot.products.find((p) => p.id === pid);
+                  if (!prod) return null;
+                  return (
+                    <span
+                      key={pid}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1 text-[11px] font-medium"
+                    >
+                      <span className="max-w-[140px] truncate">{prod.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCompareProduct(pid)}
+                        aria-label={`Retirer ${prod.name}`}
+                        className="rounded p-0.5 text-slate-300 hover:bg-white/20 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleClearCompare}
+                className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+              >
+                Vider
+              </button>
+              <button
+                type="button"
+                data-testid="open-compare-view-btn"
+                onClick={() => navigate('/comparateur')}
+                className="rounded-xl bg-[#2563EB] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+              >
+                Comparer côte à côte
+              </button>
+            </div>
+          </div>
+        )}
+
+      {snapshot && (
+        <CartDrawer
+          open={cartOpen}
+          onClose={() => setCartOpen(false)}
+          snapshot={snapshot}
+          items={cart}
+          clientAccount={clientAccount}
+          clientCustomer={clientCustomer}
+          isOnline={isOnline}
+          onUpdateQty={handleUpdateCartQty}
+          onSwitchVariant={handleSwitchCartVariant}
+          onRemove={handleRemoveFromCart}
+          onClearCart={() => setCart([])}
+          onOrderCompleted={(order) => {
+            setRecentOrders((prev) => [order, ...prev]);
+            setNotificationsRefreshKey((k) => k + 1);
+            if (clientAccount) {
+              void apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me')
+                .then((res) => {
+                  setClientAccount(res.account);
+                  setClientCustomer(res.customer);
+                })
+                .catch(() => undefined);
+            }
+            window.dispatchEvent(new CustomEvent('tb-notifications-updated'));
+            void refreshSnapshot(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}

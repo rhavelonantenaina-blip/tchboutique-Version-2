@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="TechBoutique">
+  <rect width="128" height="128" rx="28" fill="#0A2540"/>
+  <path d="M28 42h72l-7 52H35z" fill="#FACC15"/>
+  <path d="M44 42a20 20 0 0 1 40 0" fill="none" stroke="#F8FAFC" stroke-width="10" stroke-linecap="round"/>
+  <path d="M52 66h24M64 54v24" stroke="#0A2540" stroke-width="8" stroke-linecap="round"/>
+</svg>

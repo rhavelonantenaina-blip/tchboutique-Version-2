@@ -1,0 +1,6 @@
+{
+  "name": "TechBoutique — Techzone",
+  "description": "Plateforme e-commerce multi-boutiques TechBoutique / Techzone avec marketplace, caisse POS, CRM, gestion des stocks, catalogue hiérarchique et back-office sécurisé.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

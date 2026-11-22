@@ -1,0 +1,84 @@
+import { Inject, Injectable } from '@nestjs/common';
+import crypto from 'node:crypto';
+import { sanitizeUser } from '../../../../shared/rules.ts';
+import type { PublicStaffUser } from '../../../../shared/types.ts';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  recordLoginFailure,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+} from '../../legacy/security/security.ts';
+import { StoreRepository } from '../../infrastructure/persistence/store.repository.ts';
+import type { StaffLoginDto } from './dto/staff-login.dto.ts';
+
+type AuthenticationFailure = { ok: false; status: 400 | 401 | 429; error: string; retryAfterSec?: number };
+type AuthenticationSuccess = {
+  ok: true;
+  user: PublicStaffUser;
+  token: string;
+  csrfToken: string;
+};
+
+@Injectable()
+export class AuthService {
+  constructor(@Inject(StoreRepository) private readonly storeRepository: StoreRepository) {}
+
+  login(input: StaffLoginDto, context: { ipAddress: string; deviceLabel: string }): AuthenticationSuccess | AuthenticationFailure {
+    const email = String(input.email ?? '').trim().toLowerCase().slice(0, 160);
+    const password = String(input.password ?? '');
+    if (!email || !password) {
+      return { ok: false, status: 400, error: 'Email et mot de passe requis.' };
+    }
+
+    const rateKey = `staff:${email}:${context.ipAddress}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      return {
+        ok: false,
+        status: 429,
+        error: `Trop de tentatives staff échouées. Réessayez dans ${limit.retryAfterSec} seconde(s).`,
+        retryAfterSec: limit.retryAfterSec,
+      };
+    }
+
+    const user = this.storeRepository.findActiveStaffByEmail(email);
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      const failure = recordLoginFailure(rateKey);
+      return {
+        ok: false,
+        status: failure.blocked ? 429 : 401,
+        error: failure.blocked
+          ? 'Accès temporairement verrouillé suite à plusieurs tentatives incorrectes.'
+          : `Identifiants invalides (${failure.remaining} essai(s) restant(s)).`,
+      };
+    }
+
+    clearLoginFailures(rateKey);
+    const session = this.storeRepository.createStaffSession(user, context.deviceLabel, context.ipAddress);
+    return {
+      ok: true,
+      user: sanitizeUser(user),
+      token: signSessionToken({ userId: user.id, role: user.role, sessionId: session.id }),
+      csrfToken: crypto.randomBytes(24).toString('hex'),
+    };
+  }
+
+  resolveAuthenticatedStaff(token: string | undefined): PublicStaffUser | null {
+    if (!token) return null;
+    const payload = verifySessionToken(token);
+    if (!payload || payload.role === 'CLIENT') return null;
+    const user = this.storeRepository.getPublicStaffUser(payload.userId);
+    if (!user || !user.active || !this.storeRepository.resolveStaffSession(payload.userId, payload.sessionId)) {
+      return null;
+    }
+    return user;
+  }
+
+  logout(token: string | undefined): void {
+    if (!token) return;
+    const payload = verifySessionToken(token);
+    if (payload?.sessionId) this.storeRepository.revokeStaffSession(payload.sessionId);
+  }
+}

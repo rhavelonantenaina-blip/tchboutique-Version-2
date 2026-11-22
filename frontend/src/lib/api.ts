@@ -1,0 +1,93 @@
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+/**
+ * Base URL for API calls. Empty string = same origin (web build served by Nest).
+ * Set VITE_API_BASE_URL for the Android/mobile build, which runs from a local
+ * Capacitor origin and must reach the backend over HTTPS (e.g. https://api.t boutique.mg).
+ */
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
+
+function apiUrl(path: string): string {
+  return `${API_BASE_URL}/api/v1${path}`;
+}
+
+let bearerToken: string | null = null;
+let clientBearerToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  bearerToken = token;
+}
+
+export function setClientAuthToken(token: string | null): void {
+  clientBearerToken = token;
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers ?? {});
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const activeToken = path.startsWith('/client/') ? clientBearerToken : bearerToken;
+  if (activeToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${activeToken}`);
+  }
+  const csrf = getCookie('tb_csrf');
+  if (csrf && ['POST', 'PUT', 'PATCH', 'DELETE'].includes((options.method || 'GET').toUpperCase())) {
+    headers.set('X-CSRF-Token', csrf);
+  }
+
+  const res = await fetch(apiUrl(path), {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  if (res.status === 401) {
+    if (path.startsWith('/client/')) {
+      clientBearerToken = null;
+    } else if (!path.startsWith('/auth/login')) {
+      bearerToken = null;
+    }
+  }
+
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Erreur serveur (${res.status})`);
+  }
+  return data;
+}
+
+export async function downloadAuthorizedFile(path: string, fallbackFileName: string): Promise<void> {
+  const headers = new Headers();
+  if (clientBearerToken) {
+    headers.set('Authorization', `Bearer ${clientBearerToken}`);
+  }
+  const res = await fetch(apiUrl(path), {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Téléchargement refusé.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
