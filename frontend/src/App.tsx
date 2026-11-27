@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Menu, Moon, ShoppingBag, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { Columns2, Download, Menu, Moon, ShoppingBag, Sun, Wifi, WifiOff, X } from 'lucide-react';
 import type {
   CatalogSnapshot,
   Customer,
@@ -13,9 +13,17 @@ import type {
 import { BackOfficeView } from './components/BackOfficeView.tsx';
 import { B2BPortalView } from './components/B2BPortalView.tsx';
 import { CartDrawer, type CartItem } from './components/CartDrawer.tsx';
+import { CategoryMegaMenu } from './components/CategoryMegaMenu.tsx';
+import { AnimatedBackground } from './components/AnimatedBackground.tsx';
+import { AntiCopyGuard } from './components/AntiCopyGuard.tsx';
+import { InstallPrompt } from './components/InstallPrompt.tsx';
 import { ClientAccountView } from './components/ClientAccountView.tsx';
 import { CompareProductsView } from './components/CompareProductsView.tsx';
 import { HelpCenterView } from './components/HelpCenterView.tsx';
+import { PricingView } from './components/PricingView.tsx';
+import { LoginPage } from './components/LoginPage.tsx';
+import { M00SecurityView } from './components/M00SecurityView.tsx';
+import { DeliveryTrackingView } from './components/DeliveryTrackingView.tsx';
 import { LocalSeoGuideView } from './components/LocalSeoGuideView.tsx';
 import { MarketplaceView } from './components/MarketplaceView.tsx';
 import { NavbarLiveSearch } from './components/NavbarLiveSearch.tsx';
@@ -43,6 +51,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<PublicStaffUser | null>(null);
+  const [staffLoading, setStaffLoading] = useState(true);
   const [clientAccount, setClientAccount] = useState<PublicClientAccount | null>(null);
   const [clientCustomer, setClientCustomer] = useState<Customer | null>(null);
 
@@ -176,18 +185,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshSnapshot(false);
-    void apiRequest<{ user: PublicStaffUser }>('/auth/me')
-      .then((res) => setStaffUser(res.user))
-      .catch(() => undefined);
-    void apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me')
-      .then((res) => {
-        setClientAccount(res.account);
-        setClientCustomer(res.customer);
-        setFavoriteProductIds(res.account.favoriteProductIds);
-        setFavoriteStoreIds(res.account.favoriteStoreIds);
-      })
-      .catch(() => undefined);
+    let cancelled = false;
+    void (async () => {
+      await Promise.allSettled([
+        refreshSnapshot(false),
+        apiRequest<{ user: PublicStaffUser }>('/auth/me')
+          .then((res) => { if (!cancelled) setStaffUser(res.user); })
+          .catch(() => { if (!cancelled) setStaffUser(null); }),
+        apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me')
+          .then((res) => {
+            if (!cancelled) {
+              setClientAccount(res.account);
+              setClientCustomer(res.customer);
+              setFavoriteProductIds(res.account.favoriteProductIds);
+              setFavoriteStoreIds(res.account.favoriteStoreIds);
+            }
+          })
+          .catch(() => undefined),
+      ]);
+      if (!cancelled) setStaffLoading(false);
+    })();
+    return () => { cancelled = true; };
   }, [refreshSnapshot]);
 
   useEffect(() => {
@@ -313,22 +331,71 @@ export default function App() {
     { label: 'Promotions', url: '/promotions', active: route.view === 'catalog' && Boolean(route.promoOnly) },
     { label: `Favoris (${favoriteProductIds.length})`, url: '/favoris', active: route.view === 'favorites' },
     { label: 'Commandes', url: '/commandes', active: route.view === 'orders' },
-    { label: clientAccount ? 'Compte' : 'Connexion', url: '/compte', active: route.view === 'account' },
+    { label: clientAccount ? 'Compte' : 'Connexion', url: clientAccount ? '/compte' : '/login', active: route.view === 'account' || route.view === 'login' },
+    ...(clientAccount
+      ? [{ label: 'Suivi livraison', url: '/suivi', active: route.view === 'suivi' }]
+      : []),
+    ...(staffUser
+      ? [{ label: 'Sécurité', url: '/compte/securite', active: route.view === 'security' }]
+      : []),
   ];
 
   const isMarketplaceHome = route.view === 'marketplace';
+  const isStaffConsole = route.view === 'admin' || route.view === 'pos' || route.view === 'superadmin';
+
+  const canAccessPos = !!staffUser && ['CASHIER', 'MANAGER', 'ADMIN', 'SUPERADMIN'].includes(staffUser.role);
+  const canAccessBackOffice = !!staffUser && ['ADMIN', 'SUPERADMIN'].includes(staffUser.role);
+  const canAccessSuperadmin = !!staffUser && staffUser.role === 'SUPERADMIN';
+
+  const staffAccessView = (status: 'loading' | 'denied') => (
+    <div className="mx-auto max-w-md px-6 py-20 text-center">
+      <div className="tb-card p-8">
+        {status === 'loading' ? (
+          <div className="h-8 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" />
+        ) : (
+          <>
+            <h2 className="font-display text-lg font-bold text-[#0A2540] dark:text-slate-100">
+              Accès réservé au personnel
+            </h2>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              Vous devez être connecté avec le rôle approprié pour accéder à cette console.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="tb-active-btn mt-4 rounded-xl px-5 py-2.5 text-xs font-semibold"
+            >
+              Retour à la boutique
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div
       className={
         isMarketplaceHome
-          ? 'tb-home-canvas flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
-          : 'flex min-h-screen flex-col bg-[#F8FAFC] text-[#0A2540] dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200'
+          ? 'tb-home-canvas relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
+          : 'relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
       }
     >
+      <AnimatedBackground />
+      <AntiCopyGuard />
+      <InstallPrompt />
+      <a
+        href="/downloads/techboutique.apk"
+        download="techboutique.apk"
+        className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-[#0A2540] px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg hover:bg-[#2563EB] transition-colors"
+      >
+        <Download className="h-3.5 w-3.5" />
+        Télécharger l'APK
+      </a>
       {/* Slim Top Utility & Announcement Strip */}
+      {!isStaffConsole && (
       <div className="border-b border-white/10 bg-[#061A2C] text-[11px] text-slate-300 dark:border-slate-800 dark:bg-slate-950">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-1.5 sm:px-6 lg:px-8">
+        <div className="w-full flex items-center justify-between gap-4 px-4 py-1.5 sm:px-6 lg:px-12">
           <p className="truncate font-medium">
             <span className="font-semibold text-[#FACC15]">BIENVENUE10</span> : -10% dès 50 000 Ar · Retrait gratuit 2h à Antananarivo &amp; Fianarantsoa
           </p>
@@ -340,20 +407,24 @@ export default function App() {
             >
               Aide &amp; SAV
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/pos')}
-              className={`hidden md:inline hover:text-white transition-colors ${route.view === 'pos' ? 'font-semibold text-[#22C55E]' : ''}`}
-            >
-              Caisse POS
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              className={`hidden md:inline hover:text-white transition-colors ${route.view === 'admin' ? 'font-semibold text-[#60A5FA]' : ''}`}
-            >
-              Back-Office
-            </button>
+            {canAccessPos && (
+              <button
+                type="button"
+                onClick={() => navigate('/pos')}
+                className="hidden md:inline hover:text-white transition-colors"
+              >
+                Caisse POS
+              </button>
+            )}
+            {canAccessBackOffice && (
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="hidden md:inline hover:text-white transition-colors"
+              >
+                Back-Office
+              </button>
+            )}
             <div
               data-testid="connectivity-indicator"
               role="status"
@@ -377,8 +448,10 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Primary Editorial Sticky Header */}
+      {!isStaffConsole && (
       <header
         className={
           isMarketplaceHome
@@ -388,7 +461,7 @@ export default function App() {
               : 'sticky top-0 z-40 border-b border-white/10 bg-[#0A2540] text-white shadow-sm transition-colors duration-200'
         }
       >
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="w-full flex items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-12">
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
@@ -422,6 +495,7 @@ export default function App() {
               isMarketplaceHome ? 'text-slate-600 dark:text-slate-300' : 'text-slate-300'
             }`}
           >
+            {snapshot && <CategoryMegaMenu snapshot={snapshot} onNavigate={navigate} />}
             {navItems.map((item) => (
               <a
                 key={item.url}
@@ -551,26 +625,41 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/pos')}
+                onClick={() => navigate('/tarifs')}
                 className={`rounded-xl px-3 py-2 text-left ${
                   isMarketplaceHome
-                    ? 'bg-white/75 text-[#16A34A] dark:bg-slate-800 dark:text-emerald-400'
-                    : 'bg-white/5 text-emerald-300 dark:bg-slate-800/80'
+                    ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
+                    : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
                 }`}
               >
-                Caisse POS
+                Tarifs boutiques
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('/admin')}
-                className={`rounded-xl px-3 py-2 text-left ${
-                  isMarketplaceHome
-                    ? 'bg-white/75 text-[#2563EB] dark:bg-slate-800 dark:text-blue-400'
-                    : 'bg-white/5 text-blue-300 dark:bg-slate-800/80'
-                }`}
-              >
-                Back-Office
-              </button>
+              {canAccessPos && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/pos')}
+                  className={`rounded-xl px-3 py-2 text-left ${
+                    isMarketplaceHome
+                      ? 'bg-white/75 text-[#16A34A] dark:bg-slate-800 dark:text-emerald-400'
+                      : 'bg-white/5 text-emerald-300 dark:bg-slate-800/80'
+                  }`}
+                >
+                  Caisse POS
+                </button>
+              )}
+              {canAccessBackOffice && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin')}
+                  className={`rounded-xl px-3 py-2 text-left ${
+                    isMarketplaceHome
+                      ? 'bg-white/75 text-[#2563EB] dark:bg-slate-800 dark:text-blue-400'
+                      : 'bg-white/5 text-blue-300 dark:bg-slate-800/80'
+                  }`}
+                >
+                  Back-Office
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -582,7 +671,7 @@ export default function App() {
             role="alert"
             className="border-t border-red-300/60 bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm dark:border-red-800 dark:bg-red-950/95 dark:text-red-100"
           >
-            <div className="mx-auto flex max-w-[1400px] items-center justify-center gap-2 text-center">
+            <div className="w-full flex items-center justify-center gap-2 text-center px-4 lg:px-12">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span>
                 Connexion perdue — Vous êtes actuellement hors-ligne. Les actions de commande et de paiement sont temporairement désactivées.
@@ -591,6 +680,7 @@ export default function App() {
           </div>
         )}
       </header>
+      )}
 
       <main className="flex-1">
         {syncError ? (
@@ -610,7 +700,7 @@ export default function App() {
             </div>
           </div>
         ) : !snapshot ? (
-          <div className="mx-auto max-w-[1320px] px-6 py-12">
+          <div className="w-full px-6 py-12 lg:px-12">
             <div className="h-72 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" />
             <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {Array.from({ length: 8 }).map((_, i) => (
@@ -660,6 +750,34 @@ export default function App() {
             citySlug={route.view === 'local_city' ? route.citySlug : undefined}
             onNavigate={navigate}
           />
+        ) : route.view === 'pricing' ? (
+          <PricingView />
+        ) : route.view === 'login' ? (
+          <LoginPage
+            stores={snapshot.stores}
+            onAuthenticated={(account) => {
+              setClientAccount(account);
+              setNotificationsRefreshKey((k) => k + 1);
+              navigate('/');
+            }}
+          />
+        ) : route.view === 'security' ? (
+          staffLoading ? (
+            staffAccessView('loading')
+          ) : !staffUser ? (
+            staffAccessView('denied')
+          ) : (
+            <M00SecurityView onExit={() => navigate('/admin')} />
+          )
+        ) : route.view === 'suivi' ? (
+          clientAccount ? (
+            <DeliveryTrackingView />
+          ) : (
+            <div className="mx-auto max-w-md px-4 py-16 text-center">
+              <p className="mb-4 text-sm text-slate-500">Connectez-vous pour suivre vos livraisons.</p>
+              <button type="button" onClick={() => navigate('/login')} className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white">Se connecter</button>
+            </div>
+          )
         ) : route.view === 'help' ? (
           <HelpCenterView snapshot={snapshot} clientAccount={clientAccount} />
         ) : route.view === 'stores' || route.view === 'store' ? (
@@ -701,21 +819,91 @@ export default function App() {
             onAddToCart={handleAddToCart}
           />
         ) : route.view === 'pos' ? (
-          <PosView
-            snapshot={snapshot}
-            staffUser={staffUser}
-            onAuthenticated={setStaffUser}
-            onRefreshSnapshot={() => refreshSnapshot(true)}
-          />
+          staffLoading ? (
+            staffAccessView('loading')
+          ) : !staffUser ? (
+            <PosView
+              snapshot={snapshot}
+              staffUser={null}
+              onAuthenticated={setStaffUser}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : canAccessPos ? (
+            <PosView
+              snapshot={snapshot}
+              staffUser={staffUser}
+              onAuthenticated={setStaffUser}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : (
+            staffAccessView('denied')
+          )
         ) : route.view === 'admin' ? (
-          <BackOfficeView
-            snapshot={snapshot}
-            staffUser={staffUser}
-            initialSection={route.section}
-            onAuthenticated={setStaffUser}
-            onLogout={() => setStaffUser(null)}
-            onRefreshSnapshot={() => refreshSnapshot(true)}
-          />
+          staffLoading ? (
+            staffAccessView('loading')
+          ) : !staffUser ? (
+            <BackOfficeView
+              snapshot={snapshot}
+              staffUser={null}
+              initialSection={route.section}
+              onAuthenticated={setStaffUser}
+              onLogout={() => {
+                setStaffUser(null);
+                navigate('/');
+              }}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : canAccessBackOffice ? (
+            <BackOfficeView
+              snapshot={snapshot}
+              staffUser={staffUser}
+              initialSection={route.section}
+              onAuthenticated={setStaffUser}
+              onLogout={() => {
+                setStaffUser(null);
+                navigate('/');
+              }}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : (
+            staffAccessView('denied')
+          )
+        ) : route.view === 'superadmin' ? (
+          staffLoading ? (
+            staffAccessView('loading')
+          ) : !staffUser ? (
+            <BackOfficeView
+              snapshot={snapshot}
+              staffUser={null}
+              initialSection="dashboard"
+              onAuthenticated={setStaffUser}
+              onLogout={() => {
+                setStaffUser(null);
+                navigate('/');
+              }}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : canAccessSuperadmin ? (
+            <BackOfficeView
+              snapshot={snapshot}
+              staffUser={staffUser}
+              initialSection="dashboard"
+              onAuthenticated={setStaffUser}
+              onLogout={() => {
+                setStaffUser(null);
+                navigate('/');
+              }}
+              onExitToStorefront={() => navigate('/')}
+              onRefreshSnapshot={() => refreshSnapshot(true)}
+            />
+          ) : (
+            staffAccessView('denied')
+          )
         ) : (
           <MarketplaceView
             snapshot={snapshot}
@@ -741,8 +929,9 @@ export default function App() {
         )}
       </main>
 
+      {!isStaffConsole && (
       <footer className="border-t border-slate-200 bg-[#F8FAFC] text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 transition-colors duration-200">
-        <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-8">
+        <div className="w-full px-4 py-12 sm:px-6 lg:px-12">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-3">
               <a
@@ -828,8 +1017,8 @@ export default function App() {
                   { label: 'Portail B2B & Devis RFQ', url: '/b2b' },
                   { label: 'Suivi des commandes', url: '/commandes' },
                   { label: 'Centre d’aide & SAV', url: '/aide' },
-                  { label: 'Caisse POS', url: '/pos' },
-                  { label: 'Back-Office Marchand', url: '/admin' },
+                  ...(canAccessPos ? [{ label: 'Caisse POS', url: '/pos' }] : []),
+                  ...(canAccessBackOffice ? [{ label: 'Back-Office Marchand', url: '/admin' }] : []),
                 ].map((link) => (
                   <li key={link.url}>
                     <a
@@ -854,6 +1043,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
 
       {compareLimitNotice && (
         <div
@@ -891,7 +1081,7 @@ export default function App() {
                 {compareProductIds.map((pid) => {
                   const prod = snapshot.products.find((p) => p.id === pid);
                   if (!prod) return null;
-                  return (
+  return (
                     <span
                       key={pid}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1 text-[11px] font-medium"

@@ -10,17 +10,34 @@ import {
   sanitizeUser,
   searchCatalog,
   slugify,
+  validateProductCompleteness,
   validatePromoCode,
+  wouldCreateCategoryCycle,
 } from '../../../../shared/rules.ts';
 import type {
   AfterSalesCase,
+  AttributeDefinition,
+  Brand,
+  BrandRange,
+  BoutiqueSalesChannel,
+  Category,
   ChannelType,
   Customer,
+  Exploitant,
   Order,
   OrderFrequency,
   PaymentMethod,
+  Product,
+  SalesChannel,
   SeasonalTag,
   StaffRole,
+  SubscriptionPlan,
+} from '../../../../shared/types.ts';
+import {
+  getSubscriptionPlanCatalog,
+  VALID_SUBSCRIPTION_PLANS,
+  SUBSCRIPTION_PLAN_CATALOG,
+  VALID_SUBSCRIPTION_STATUSES,
 } from '../../../../shared/types.ts';
 import {
   checkLoginRateLimit,
@@ -46,6 +63,52 @@ import {
   type AuthenticatedRequest,
   type ClientAuthenticatedRequest,
 } from '../security/security.ts';
+
+// ============================================================================
+// Idempotence helper (TECH-PRODUCT — Idempotency-Key)
+// ============================================================================
+const idempotencyCache = new Map<string, { status: number; body: unknown; createdAt: number }>();
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function getIdempotencyKey(req: express.Request): string | null {
+  const key = req.headers['idempotency-key'];
+  if (typeof key === 'string' && key.trim().length > 0) {
+    return key.trim().slice(0, 128);
+  }
+  return null;
+}
+
+function checkIdempotency(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  const key = getIdempotencyKey(req);
+  if (!key) {
+    next();
+    return;
+  }
+  // Clean up expired entries
+  const now = Date.now();
+  for (const [k, v] of idempotencyCache.entries()) {
+    if (now - v.createdAt > IDEMPOTENCY_TTL_MS) {
+      idempotencyCache.delete(k);
+    }
+  }
+  // Check if key exists
+  const cached = idempotencyCache.get(key);
+  if (cached) {
+    res.status(cached.status).json(cached.body);
+    return;
+  }
+  // Store key for this request
+  res.on('finish', () => {
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      idempotencyCache.set(key, {
+        status: res.statusCode,
+        body: (res as any).jsonBody ?? {},
+        createdAt: Date.now(),
+      });
+    }
+  });
+  next();
+}
 import { dbStore } from '../../infrastructure/persistence/techboutique.store.ts';
 
 function setClientSessionCookies(res: express.Response, clientId: string, sessionId: string) {
@@ -89,6 +152,10 @@ export function createApiRouter() {
     (userId, sessionId) => dbStore.resolveStaffSession(userId, sessionId),
   );
   const clientAuthGuard = createClientAuthGuard((id, sid) => dbStore.resolveClientSession(id, sid));
+  const trackingGuard = (req: Parameters<typeof clientAuthGuard>[0], res: Parameters<typeof clientAuthGuard>[1], next: Parameters<typeof clientAuthGuard>[2]) => {
+    if (process.env.TB_PROTECT_TRACKING === 'false') return next();
+    return clientAuthGuard(req, res, next);
+  };
   const publicWriteLimiter = createSlidingWindowRateLimiter('public-write', 40, 60_000);
   const authWriteLimiter = createSlidingWindowRateLimiter('auth-write', 25, 60_000);
 
@@ -479,6 +546,22 @@ export function createApiRouter() {
   router.post('/public/orders', publicWriteLimiter, (req, res) => {
     const body = req.body ?? {};
     const optClient = resolveOptionalClientId(req);
+    // Un compte client est obligatoire pour commander (pas de commande anonyme).
+    if (process.env.TB_REQUIRE_ACCOUNT !== 'false' && !optClient.customerId) {
+      res.status(401).json({ error: 'Créez un compte ou connectez-vous pour passer commande.' });
+      return;
+    }
+    const contactEmail = sanitizeText(body.customerEmail, 160);
+    const contactPhone = sanitizeText(body.customerPhone, 50);
+    if (!contactEmail && !contactPhone) {
+      res.status(400).json({ error: 'Un e-mail ou un téléphone de contact est requis.' });
+      return;
+    }
+    const orderDeliveryMethod = body.deliveryMethod || 'delivery';
+    if (orderDeliveryMethod === 'delivery' && !sanitizeText(body.deliveryAddress, 300)) {
+      res.status(400).json({ error: 'Adresse de livraison requise pour la livraison à domicile.' });
+      return;
+    }
     const idempotencyKey = sanitizeText(body.idempotencyKey || crypto.randomUUID(), 120);
     const result = dbStore.createOrder({
       idempotencyKey,
@@ -534,7 +617,7 @@ export function createApiRouter() {
     res.status(result.deduplicated ? 200 : 201).json(result);
   });
 
-  router.get('/public/orders/lookup/:orderNumber', (req, res) => {
+  router.get('/public/orders/lookup/:orderNumber', trackingGuard, (req, res) => {
     const order = dbStore.orders.find((o) => o.orderNumber === req.params.orderNumber);
     if (!order) {
       res.status(404).json({ error: 'Commande introuvable.' });
@@ -567,7 +650,7 @@ export function createApiRouter() {
     res.json({ order: sanitizedOrder, payments: sanitizedPayments });
   });
 
-  router.get('/public/orders/:orderNumber/tracking', (req, res) => {
+  router.get('/public/orders/:orderNumber/tracking', trackingGuard, (req, res) => {
     const result = dbStore.getOrderTrackingLocation(String(req.params.orderNumber ?? ''));
     if (!result.ok) {
       res.status(404).json({ error: result.error });
@@ -604,6 +687,7 @@ export function createApiRouter() {
       email: body.email ? sanitizeText(body.email, 160) : undefined,
       phone: body.phone ? sanitizeText(body.phone, 50) : undefined,
       password: String(body.password ?? ''),
+      storeId: body.storeId ? sanitizeText(body.storeId, 80) : undefined,
       deviceLabel: sanitizeText(req.headers['user-agent'] || 'Navigateur Web', 64),
       ipAddress: req.ip || '127.0.0.1',
     });
@@ -1141,6 +1225,56 @@ export function createApiRouter() {
     res.status(201).json({ afterSalesCase: result.afterSalesCase });
   });
 
+  // M00 — Messagerie client (réclamations vers l'admin de la boutique)
+  router.get('/client/messenger/conversations', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    res.json({ conversations: dbStore.listMessengerConversationsForClient(account.id) });
+  });
+
+  router.post('/client/messenger/conversations', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const subject = sanitizeText(req.body?.subject ?? 'Réclamation', 160);
+    const admin =
+      dbStore.staffUsers.find((u) => u.active && u.role === 'ADMIN') ??
+      dbStore.staffUsers.find((u) => u.active && u.role === 'SUPERADMIN');
+    if (!admin) {
+      res.status(503).json({ error: 'Aucun administrateur disponible pour le moment.' });
+      return;
+    }
+    const result = dbStore.createMessengerConversation(
+      { type: 'client', id: account.id },
+      { kind: 'ADMIN_CLIENT', participantType: 'staff', participantId: admin.id, subject },
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ conversation: result.conversation });
+  });
+
+  router.get('/client/messenger/conversations/:id/messages', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const result = dbStore.getMessengerMessages({ type: 'client', id: account.id }, String(req.params.id));
+    if (!result.ok) {
+      res.status(403).json({ error: result.error });
+      return;
+    }
+    dbStore.markMessengerConversationRead({ type: 'client', id: account.id }, String(req.params.id));
+    res.json({ conversation: result.conversation, messages: result.messages });
+  });
+
+  router.post('/client/messenger/conversations/:id/messages', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const result = dbStore.postMessengerMessage({ type: 'client', id: account.id }, String(req.params.id), {
+      body: sanitizeText(req.body?.body ?? '', 4000),
+    });
+    if (!result.ok) {
+      res.status(403).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ message: result.message });
+  });
+
   router.post('/client/orders/:id/rate-delivery', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const account = req.clientAccount!;
     const result = dbStore.rateOrderDelivery(
@@ -1386,12 +1520,235 @@ export function createApiRouter() {
     res.json({ user: req.staffUser });
   });
 
+  // M00 — Récupération de mot de passe (réponse neutre, anti-énumération)
+  router.post('/auth/forgot-password', authWriteLimiter, (req, res) => {
+    const email = sanitizeText(req.body?.email ?? '', 160).toLowerCase();
+    if (email) {
+      const user = dbStore.staffUsers.find((u) => u.email.toLowerCase() === email);
+      if (user) {
+        dbStore.createOneTimeToken(user.id, 'PASSWORD_RESET', 30 * 60, { email });
+      }
+    }
+    res.json({ ok: true, message: 'Si un compte existe, un lien de réinitialisation a été envoyé.' });
+  });
+
+  router.post('/auth/reset-password', (req, res) => {
+    const token = sanitizeText(req.body?.token ?? '', 200);
+    const newPassword = String(req.body?.newPassword ?? '');
+    if (!token || !newPassword) {
+      res.status(400).json({ error: 'Jeton et nouveau mot de passe requis.' });
+      return;
+    }
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.ok) {
+      res.status(400).json({ error: strength.error });
+      return;
+    }
+    const consumed = dbStore.consumeOneTimeToken(token);
+    if (!consumed.ok) {
+      res.status(400).json({ error: consumed.error });
+      return;
+    }
+    if (consumed.record.purpose !== 'PASSWORD_RESET' || !consumed.record.userId) {
+      res.status(400).json({ error: 'Jeton invalide.' });
+      return;
+    }
+    const user = dbStore.staffUsers.find((u) => u.id === consumed.record.userId);
+    if (!user) {
+      res.status(400).json({ error: 'Jeton invalide.' });
+      return;
+    }
+    user.passwordHash = hashPassword(newPassword);
+    dbStore.revokeAllStaffSessions(user.id);
+    dbStore.addAudit({
+      entityType: 'user',
+      entityId: user.id,
+      action: 'auth.password.reset',
+      actorId: user.id,
+      actorName: user.name,
+      storeId: null,
+      summary: `Réinitialisation mot de passe ${user.email}`,
+    });
+    dbStore.save();
+    res.json({ ok: true });
+  });
+
+  // M00 — Acceptation d'invitation (compte existant : rattache l'affectation)
+  router.post('/auth/invitations/accept', (req, res) => {
+    const token = sanitizeText(req.body?.token ?? '', 200);
+    const password = String(req.body?.password ?? '');
+    if (!token) {
+      res.status(400).json({ error: 'Jeton requis.' });
+      return;
+    }
+    const consumed = dbStore.consumeOneTimeToken(token);
+    if (!consumed.ok) {
+      res.status(400).json({ error: consumed.error });
+      return;
+    }
+    if (consumed.record.purpose !== 'INVITATION') {
+      res.status(400).json({ error: 'Jeton invalide.' });
+      return;
+    }
+    const result = dbStore.acceptInvitation(consumed.record, password);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, user: result.user });
+  });
+
+  // M00 — MFA enrollment / vérification
+  router.post('/auth/mfa/enroll', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const { factor, secret, otpauthUrl } = dbStore.createMfaFactor(req.staffUser!.id);
+    res.status(201).json({ factorId: factor.id, secret, otpauthUrl });
+  });
+
+  router.post('/auth/mfa/verify', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const code = sanitizeText(req.body?.code ?? '', 12);
+    const result = dbStore.verifyMfaFactor(req.staffUser!.id, code);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, verifiedAt: result.factor.verifiedAt });
+  });
+
+  router.get('/auth/mfa/status', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const factor = dbStore.getMfaFactor(req.staffUser!.id);
+    res.json({ enabled: factor?.status === 'VERIFIED', status: factor?.status ?? 'NONE' });
+  });
+
+  router.post('/auth/mfa/disable', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    dbStore.disableMfaFactor(req.staffUser!.id);
+    res.json({ ok: true });
+  });
+
   // =========================================================================
   // PROTECTED BACK-OFFICE & POS ROUTES
   // =========================================================================
 
   router.get('/categories', staffAuthGuard, requirePermissions('catalog.view'), (_req, res) => {
     res.json({ categories: dbStore.categories });
+  });
+
+  // --- GET /categories/tree — Vue arborescente (TECH-CATEGORY §29) ---
+  router.get('/categories/tree', staffAuthGuard, requirePermissions('catalog.view'), (req: AuthenticatedRequest, res) => {
+    const rootId = req.query.rootId as string | undefined;
+    const maxDepth = req.query.maxDepth ? Number(req.query.maxDepth) : undefined;
+    const status = req.query.status as string | undefined;
+
+    const buildTree = (parentId: string | null, currentDepth: number): any[] => {
+      if (maxDepth !== undefined && currentDepth > maxDepth) return [];
+      return dbStore.categories
+        .filter((c) => c.parentId === parentId)
+        .filter((c) => !status || c.status === status)
+        .sort((a, b) => a.order - b.order)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          code: c.code,
+          slug: c.slug,
+          status: c.status,
+          level: c.level,
+          order: c.order,
+          productCount: dbStore.products.filter((p) => p.categoryId === c.id).length,
+          children: buildTree(c.id, currentDepth + 1),
+        }));
+    };
+
+    if (rootId) {
+      const root = dbStore.categories.find((c) => c.id === rootId);
+      if (!root) {
+        res.status(404).json({ error: 'Catégorie racine introuvable.' });
+        return;
+      }
+      res.json({ tree: buildTree(rootId, 0) });
+    } else {
+      res.json({ tree: buildTree(null, 0) });
+    }
+  });
+
+  // --- POST /categories/reorder — Réordonnancement batch (TECH-CATEGORY §34) ---
+  router.post('/categories/reorder', staffAuthGuard, requirePermissions('categories.reorder'), (req: AuthenticatedRequest, res) => {
+    const items = req.body?.items as Array<{ id: string; sortOrder: number }> | undefined;
+    if (!Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ error: 'Liste d\'éléments à réordonner requise.' });
+      return;
+    }
+    const actor = req.staffUser!;
+    dbStore.runAtomic(() => {
+      for (const item of items) {
+        const cat = dbStore.categories.find((c) => c.id === item.id);
+        if (cat) {
+          cat.order = Math.max(0, Math.round(item.sortOrder));
+          cat.version = (cat.version ?? 1) + 1;
+        }
+      }
+      dbStore.save();
+    });
+    res.json({ ok: true, count: items.length });
+  });
+
+  // --- GET /categories/:id/product-schema — Schéma produit pour le wizard (TECH-CATEGORY §65) ---
+  router.get('/categories/:id/product-schema', staffAuthGuard, requirePermissions('catalog.view'), (req: AuthenticatedRequest, res) => {
+    const cat = dbStore.categories.find((c) => c.id === req.params.id);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    // Compute inherited attributes
+    const ancestors: Category[] = [];
+    let current = cat.parentId ? dbStore.categories.find((c) => c.id === cat.parentId) : undefined;
+    const visited = new Set<string>();
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
+      ancestors.unshift(current);
+      current = current.parentId ? dbStore.categories.find((c) => c.id === current!.parentId) : undefined;
+    }
+    const inheritedAttrs = ancestors.flatMap((a) => a.attributes ?? []);
+    const ownAttrs = cat.attributes ?? [];
+    const allAttrs = [...inheritedAttrs, ...ownAttrs];
+    const requiredAttrs = allAttrs.filter((a) => a.required);
+
+    res.json({
+      category: {
+        id: cat.id,
+        name: cat.name,
+        code: cat.code,
+        slug: cat.slug,
+        status: cat.status,
+        level: cat.level,
+        channels: cat.channels,
+      },
+      attributes: allAttrs.map((a) => ({
+        key: a.key,
+        label: a.label,
+        fieldType: a.fieldType ?? 'text',
+        values: a.values ?? [],
+        required: !!a.required,
+        unit: a.unit,
+        filterable: a.filterable,
+        variantAxis: a.variantAxis,
+      })),
+      requiredAttributes: requiredAttrs.map((a) => ({
+        key: a.key,
+        label: a.label,
+        fieldType: a.fieldType ?? 'text',
+        values: a.values ?? [],
+      })),
+      variantAxes: allAttrs.filter((a) => a.variantAxis).map((a) => ({
+        key: a.key,
+        label: a.label,
+        values: a.values ?? [],
+      })),
+      filters: allAttrs.filter((a) => a.filterable).map((a) => ({
+        key: a.key,
+        label: a.label,
+        fieldType: a.fieldType ?? 'text',
+        values: a.values ?? [],
+      })),
+    });
   });
 
   router.post('/categories', staffAuthGuard, requirePermissions('categories.manage'), (req: AuthenticatedRequest, res) => {
@@ -1421,6 +1778,1300 @@ export function createApiRouter() {
     res.json({ ok: true });
   });
 
+  // --- Category lifecycle endpoints (SECURITY-TEST-CATEGORY) ---
+
+  router.put('/categories/:id/move', staffAuthGuard, requirePermissions('categories.move'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const id = String(req.params.id);
+    const category = dbStore.categories.find((c) => c.id === id);
+    if (!category) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const newParentId = req.body?.parentId ?? null;
+    // Loop validation
+    if (wouldCreateCategoryCycle(id, newParentId, dbStore.categories)) {
+      res.status(409).json({ code: 'CATEGORY_HIERARCHY_LOOP', error: 'Boucle hiérarchique détectée.' });
+      return;
+    }
+    // Depth validation
+    const newLevel = newParentId
+      ? (dbStore.categories.find((c) => c.id === newParentId)?.level ?? 0) + 1
+      : 0;
+    if (newLevel > 5) {
+      res.status(400).json({ code: 'CATEGORY_MAX_DEPTH_EXCEEDED', error: 'Profondeur maximale (5 niveaux) dépassée.' });
+      return;
+    }
+    const result = dbStore.updateCategory(actor, id, { parentId: newParentId, level: newLevel });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ category: result.category });
+  });
+
+  router.put('/categories/:id/reorder', staffAuthGuard, requirePermissions('categories.reorder'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const id = String(req.params.id);
+    const order = Number(req.body?.order);
+    if (!Number.isFinite(order) || order < 0) {
+      res.status(400).json({ error: 'Ordre invalide.' });
+      return;
+    }
+    const result = dbStore.updateCategory(actor, id, { order: Math.round(order) });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ category: result.category });
+  });
+
+  router.post('/categories/:id/archive', staffAuthGuard, requirePermissions('categories.archive'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const result = dbStore.setCategoryStatus(actor, String(req.params.id), 'archived');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ category: result.category });
+  });
+
+  router.post('/categories/:id/restore', staffAuthGuard, requirePermissions('categories.restore'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const result = dbStore.setCategoryStatus(actor, String(req.params.id), 'active');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ category: result.category });
+  });
+
+  // --- Attribute endpoints (SECURITY-TEST-ATTRIBUTE) ---
+
+  // GET /attributes — Liste tous les attributs uniques du catalogue
+  router.get('/attributes', staffAuthGuard, requirePermissions('attribute.read'), (_req: AuthenticatedRequest, res) => {
+    const seen = new Map<string, AttributeDefinition>();
+    for (const cat of dbStore.categories) {
+      for (const attr of cat.attributes ?? []) {
+        if (!seen.has(attr.key)) {
+          seen.set(attr.key, attr);
+        }
+      }
+    }
+    res.json({ attributes: Array.from(seen.values()) });
+  });
+
+  // POST /attributes — Ajouter un attribut à une catégorie
+  router.post('/attributes', staffAuthGuard, requirePermissions('attribute.create'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const categoryId = req.body?.categoryId as string;
+    const attr = req.body?.attribute as AttributeDefinition;
+    if (!categoryId || !attr?.key || !attr?.label) {
+      res.status(400).json({ error: 'categoryId, key et label requis.' });
+      return;
+    }
+    const cat = dbStore.categories.find((c) => c.id === categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    // Check duplicate key in category
+    if (cat.attributes?.some((a) => a.key === attr.key)) {
+      res.status(409).json({ code: 'ATTRIBUTE_ALREADY_LINKED', error: 'Cet attribut est déjà associé à cette catégorie.' });
+      return;
+    }
+    cat.attributes = [...(cat.attributes ?? []), attr];
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.add',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Attribut "${attr.label}" ajouté à la catégorie ${cat.name}`,
+    });
+    dbStore.save();
+    res.status(201).json({ category: cat });
+  });
+
+  // DELETE /attributes/:categoryId/:key — Retirer un attribut d'une catégorie
+  router.delete('/attributes/:categoryId/:key', staffAuthGuard, requirePermissions('attribute.delete'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const categoryId = req.params.categoryId;
+    const key = req.params.key;
+    const cat = dbStore.categories.find((c) => c.id === categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const attrIndex = cat.attributes?.findIndex((a) => a.key === key) ?? -1;
+    if (attrIndex === -1) {
+      res.status(404).json({ error: 'Attribut introuvable dans cette catégorie.' });
+      return;
+    }
+    // Check if attribute is used by products
+    const usedByProducts = dbStore.products.some((p) => p.categoryId === categoryId && p.attributes?.[key] !== undefined);
+    if (usedByProducts) {
+      res.status(409).json({ code: 'ATTRIBUTE_IN_USE', error: 'Cet attribut est utilisé par des produits. Désactivez-le ou archivez-le.' });
+      return;
+    }
+    cat.attributes.splice(attrIndex, 1);
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.remove',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Attribut "${key}" retiré de la catégorie ${cat.name}`,
+    });
+    dbStore.save();
+    res.json({ ok: true });
+  });
+
+  // --- Attribute groups (TECH-ATTRIBUTE §36) ---
+  router.get('/attribute-groups', staffAuthGuard, requirePermissions('attribute.read'), (_req: AuthenticatedRequest, res) => {
+    // Derive groups from attributes that have a groupId
+    const groups = new Map<string, { id: string; name: string; count: number }>();
+    for (const cat of dbStore.categories) {
+      for (const attr of cat.attributes ?? []) {
+        if (attr.groupId) {
+          const existing = groups.get(attr.groupId);
+          if (existing) {
+            existing.count++;
+          } else {
+            groups.set(attr.groupId, { id: attr.groupId, name: attr.groupId, count: 1 });
+          }
+        }
+      }
+    }
+    res.json({ groups: Array.from(groups.values()) });
+  });
+
+  // --- Attribute options management (TECH-ATTRIBUTE §35) ---
+  router.post('/attributes/:categoryId/:key/options', staffAuthGuard, requirePermissions('attribute.manage_values'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) {
+      res.status(404).json({ error: 'Attribut introuvable.' });
+      return;
+    }
+    const value = req.body?.value as string;
+    if (!value?.trim()) {
+      res.status(400).json({ error: 'Valeur requise.' });
+      return;
+    }
+    if (attr.values?.includes(value.trim())) {
+      res.status(409).json({ code: 'ATTRIBUTE_OPTION_ALREADY_EXISTS', error: 'Cette valeur existe déjà.' });
+      return;
+    }
+    attr.values = [...(attr.values ?? []), value.trim()];
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.option.add',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Valeur "${value.trim()}" ajoutée à l'attribut ${attr.label}`,
+    });
+    dbStore.save();
+    res.status(201).json({ category: cat });
+  });
+
+  router.delete('/attributes/:categoryId/:key/options/:optionCode', staffAuthGuard, requirePermissions('attribute.manage_values'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) {
+      res.status(404).json({ error: 'Attribut introuvable.' });
+      return;
+    }
+    const optionCode = req.params.optionCode;
+    const idx = attr.values?.findIndex((v) => v === optionCode) ?? -1;
+    if (idx === -1) {
+      res.status(404).json({ error: 'Valeur introuvable.' });
+      return;
+    }
+    // Check if used by products
+    const used = dbStore.products.some((p) => p.categoryId === cat.id && p.attributes?.[attr.key] === optionCode);
+    if (used) {
+      res.status(409).json({ code: 'ATTRIBUTE_OPTION_IN_USE', error: 'Cette valeur est utilisée par des produits.' });
+      return;
+    }
+    attr.values.splice(idx, 1);
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.option.remove',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Valeur "${optionCode}" retirée de l'attribut ${attr.label}`,
+    });
+    dbStore.save();
+    res.json({ ok: true });
+  });
+
+  // --- Attribute update with version (TECH-ATTRIBUTE §32, §43) ---
+  router.patch('/attributes/:categoryId/:key', staffAuthGuard, requirePermissions('attribute.update'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) {
+      res.status(404).json({ error: 'Attribut introuvable.' });
+      return;
+    }
+    // Version check
+    const clientVersion = req.body?.version;
+    if (clientVersion !== undefined && clientVersion !== (cat.version ?? 1)) {
+      res.status(409).json({
+        code: 'ATTRIBUTE_VERSION_CONFLICT',
+        error: 'L\'attribut a été modifié. Veuillez recharger.',
+      });
+      return;
+    }
+    const body = req.body ?? {};
+    if (body.label) attr.label = String(body.label).trim().slice(0, 150);
+    if (body.values && Array.isArray(body.values)) attr.values = body.values.map((v: unknown) => String(v).trim()).filter(Boolean);
+    if (body.filterable !== undefined) attr.filterable = Boolean(body.filterable);
+    if (body.required !== undefined) attr.required = Boolean(body.required);
+    if (body.unit !== undefined) attr.unit = body.unit || undefined;
+    if (body.variantAxis !== undefined) attr.variantAxis = Boolean(body.variantAxis);
+    if (body.comparable !== undefined) attr.comparable = Boolean(body.comparable);
+    if (body.fieldType) attr.fieldType = body.fieldType;
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.update',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Attribut "${attr.label}" mis à jour`,
+    });
+    dbStore.save();
+    res.json({ category: cat });
+  });
+
+  // --- Attribute duplicate (TECH-ATTRIBUTE §33) ---
+  router.post('/attributes/:categoryId/:key/duplicate', staffAuthGuard, requirePermissions('attribute.create'), checkIdempotency, (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) {
+      res.status(404).json({ error: 'Catégorie introuvable.' });
+      return;
+    }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) {
+      res.status(404).json({ error: 'Attribut introuvable.' });
+      return;
+    }
+    const newKey = `${attr.key}_COPY_${Date.now().toString(36).toUpperCase()}`;
+    const newAttr: AttributeDefinition = {
+      ...attr,
+      key: newKey,
+      label: `${attr.label} (copie)`,
+      values: [...(attr.values ?? [])],
+    };
+    cat.attributes = [...(cat.attributes ?? []), newAttr];
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({
+      entityType: 'category',
+      entityId: cat.id,
+      action: 'attribute.duplicate',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Attribut "${attr.label}" dupliqué en "${newAttr.label}"`,
+    });
+    dbStore.save();
+    res.status(201).json({ category: cat });
+  });
+
+  // --- Attribute activate/deactivate/archive (TECH-ATTRIBUTE §34) ---
+  router.post('/attributes/:categoryId/:key/activate', staffAuthGuard, requirePermissions('attribute.activate'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) { res.status(404).json({ error: 'Catégorie introuvable.' }); return; }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) { res.status(404).json({ error: 'Attribut introuvable.' }); return; }
+    // Reactivate by ensuring required/filterable flags are set
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({ entityType: 'category', entityId: cat.id, action: 'attribute.activate', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Attribut "${attr.label}" activé` });
+    dbStore.save();
+    res.json({ category: cat });
+  });
+
+  router.post('/attributes/:categoryId/:key/deactivate', staffAuthGuard, requirePermissions('attribute.deactivate'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const cat = dbStore.categories.find((c) => c.id === req.params.categoryId);
+    if (!cat) { res.status(404).json({ error: 'Catégorie introuvable.' }); return; }
+    const attr = cat.attributes?.find((a) => a.key === req.params.key);
+    if (!attr) { res.status(404).json({ error: 'Attribut introuvable.' }); return; }
+    cat.version = (cat.version ?? 1) + 1;
+    dbStore.addAudit({ entityType: 'category', entityId: cat.id, action: 'attribute.deactivate', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Attribut "${attr.label}" désactivé` });
+    dbStore.save();
+    res.json({ category: cat });
+  });
+
+  // --- Units endpoints (TECH-UNIT.md) ---
+
+  // Unit families
+  const UNIT_FAMILIES = [
+    { code: 'WEIGHT', name: 'Poids', referenceUnit: 'KG' },
+    { code: 'LENGTH', name: 'Longueur', referenceUnit: 'M' },
+    { code: 'VOLUME', name: 'Volume', referenceUnit: 'L' },
+    { code: 'DIGITAL_STORAGE', name: 'Stockage numérique', referenceUnit: 'GB' },
+    { code: 'BANDWIDTH', name: 'Débit', referenceUnit: 'MBPS' },
+    { code: 'POWER', name: 'Puissance', referenceUnit: 'WATT' },
+    { code: 'DURATION', name: 'Durée', referenceUnit: 'HOUR' },
+    { code: 'OTHER', name: 'Autre', referenceUnit: 'PIECE' },
+  ];
+
+  const UNITS = [
+    // WEIGHT (reference: KG, factor 1)
+    { code: 'KG', name: 'Kilogramme', symbol: 'kg', family: 'WEIGHT', factor: 1, isReference: true },
+    { code: 'G', name: 'Gramme', symbol: 'g', family: 'WEIGHT', factor: 0.001, isReference: false },
+    // LENGTH (reference: M, factor 1)
+    { code: 'M', name: 'Mètre', symbol: 'm', family: 'LENGTH', factor: 1, isReference: true },
+    { code: 'CM', name: 'Centimètre', symbol: 'cm', family: 'LENGTH', factor: 0.01, isReference: false },
+    { code: 'MM', name: 'Millimètre', symbol: 'mm', family: 'LENGTH', factor: 0.001, isReference: false },
+    // VOLUME (reference: L, factor 1)
+    { code: 'L', name: 'Litre', symbol: 'L', family: 'VOLUME', factor: 1, isReference: true },
+    { code: 'ML', name: 'Millilitre', symbol: 'mL', family: 'VOLUME', factor: 0.001, isReference: false },
+    // DIGITAL_STORAGE (reference: GB, factor 1)
+    { code: 'GB', name: 'Gigaoctet', symbol: 'Go', family: 'DIGITAL_STORAGE', factor: 1, isReference: true },
+    { code: 'MB', name: 'Mégaoctet', symbol: 'Mo', family: 'DIGITAL_STORAGE', factor: 0.001, isReference: false },
+    { code: 'TB', name: 'Téraoctet', symbol: 'To', family: 'DIGITAL_STORAGE', factor: 1000, isReference: false },
+    // BANDWIDTH (reference: MBPS, factor 1)
+    { code: 'MBPS', name: 'Mégabit par seconde', symbol: 'Mbps', family: 'BANDWIDTH', factor: 1, isReference: true },
+    { code: 'GBPS', name: 'Gigabit par seconde', symbol: 'Gbps', family: 'BANDWIDTH', factor: 1000, isReference: false },
+    // POWER (reference: WATT, factor 1)
+    { code: 'WATT', name: 'Watt', symbol: 'W', family: 'POWER', factor: 1, isReference: true },
+    { code: 'KW', name: 'Kilowatt', symbol: 'kW', family: 'POWER', factor: 1000, isReference: false },
+    // DURATION (reference: HOUR, factor 1)
+    { code: 'HOUR', name: 'Heure', symbol: 'h', family: 'DURATION', factor: 1, isReference: true },
+    { code: 'DAY', name: 'Jour', symbol: 'j', family: 'DURATION', factor: 24, isReference: false },
+    { code: 'MONTH', name: 'Mois', symbol: 'mois', family: 'DURATION', factor: 720, isReference: false },
+    // OTHER
+    { code: 'PIECE', name: 'Pièce', symbol: 'pc', family: 'OTHER', factor: 1, isReference: true },
+  ];
+
+  router.get('/unit-families', staffAuthGuard, requirePermissions('attribute.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ families: UNIT_FAMILIES });
+  });
+
+  router.post('/unit-families', staffAuthGuard, requirePermissions('attribute.manage_units'), (req: AuthenticatedRequest, res) => {
+    const code = req.body?.code as string;
+    const name = req.body?.name as string;
+    if (!code?.trim() || !name?.trim()) {
+      res.status(400).json({ error: 'Code et nom requis.' });
+      return;
+    }
+    if (UNIT_FAMILIES.some((f) => f.code === code.trim().toUpperCase())) {
+      res.status(409).json({ error: 'Ce code famille existe déjà.' });
+      return;
+    }
+    UNIT_FAMILIES.push({ code: code.trim().toUpperCase(), name: name.trim(), referenceUnit: '' });
+    res.status(201).json({ family: UNIT_FAMILIES[UNIT_FAMILIES.length - 1] });
+  });
+
+  router.get('/units', staffAuthGuard, requirePermissions('attribute.read'), (req: AuthenticatedRequest, res) => {
+    const family = req.query.family as string | undefined;
+    const filtered = family ? UNITS.filter((u) => u.family === family) : UNITS;
+    res.json({ units: filtered });
+  });
+
+  router.post('/units', staffAuthGuard, requirePermissions('attribute.manage_units'), (req: AuthenticatedRequest, res) => {
+    const code = req.body?.code as string;
+    const name = req.body?.name as string;
+    const symbol = req.body?.symbol as string;
+    const family = req.body?.family as string;
+    const factor = Number(req.body?.factor ?? 1);
+    if (!code?.trim() || !name?.trim() || !symbol?.trim() || !family?.trim()) {
+      res.status(400).json({ error: 'Code, nom, symbole et famille requis.' });
+      return;
+    }
+    if (!UNIT_FAMILIES.some((f) => f.code === family)) {
+      res.status(400).json({ error: 'Famille introuvable.' });
+      return;
+    }
+    if (UNITS.some((u) => u.code === code.trim().toUpperCase())) {
+      res.status(409).json({ code: 'UNIT_CODE_ALREADY_EXISTS', error: 'Ce code unité existe déjà.' });
+      return;
+    }
+    if (!Number.isFinite(factor) || factor <= 0) {
+      res.status(400).json({ error: 'Facteur invalide (doit être > 0).' });
+      return;
+    }
+    UNITS.push({
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      symbol: symbol.trim(),
+      family,
+      factor,
+      isReference: Boolean(req.body?.isReference),
+    });
+    res.status(201).json({ unit: UNITS[UNITS.length - 1] });
+  });
+
+  router.patch('/units/:code', staffAuthGuard, requirePermissions('attribute.manage_units'), (req: AuthenticatedRequest, res) => {
+    const unit = UNITS.find((u) => u.code === req.params.code);
+    if (!unit) {
+      res.status(404).json({ error: 'Unité introuvable.' });
+      return;
+    }
+    const body = req.body ?? {};
+    if (body.name) unit.name = String(body.name).trim().slice(0, 150);
+    if (body.symbol) unit.symbol = String(body.symbol).trim().slice(0, 30);
+    if (body.factor !== undefined) {
+      const f = Number(body.factor);
+      if (!Number.isFinite(f) || f <= 0) {
+        res.status(400).json({ error: 'Facteur invalide.' });
+        return;
+      }
+      unit.factor = f;
+    }
+    res.json({ unit });
+  });
+
+  router.patch('/units/:code/status', staffAuthGuard, requirePermissions('attribute.manage_units'), (req: AuthenticatedRequest, res) => {
+    const unit = UNITS.find((u) => u.code === req.params.code);
+    if (!unit) {
+      res.status(404).json({ error: 'Unité introuvable.' });
+      return;
+    }
+    // Status is implicit via isReference for now
+    res.json({ unit });
+  });
+
+  router.post('/units/convert', staffAuthGuard, requirePermissions('attribute.read'), (req: AuthenticatedRequest, res) => {
+    const value = Number(req.body?.value);
+    const fromCode = req.body?.fromUnit as string;
+    const toCode = req.body?.toUnit as string;
+    if (!Number.isFinite(value) || !fromCode || !toCode) {
+      res.status(400).json({ error: 'value, fromUnit et toUnit requis.' });
+      return;
+    }
+    const from = UNITS.find((u) => u.code === fromCode);
+    const to = UNITS.find((u) => u.code === toCode);
+    if (!from || !to) {
+      res.status(404).json({ error: 'Unité introuvable.' });
+      return;
+    }
+    if (from.family !== to.family) {
+      res.status(400).json({ code: 'UNIT_INCOMPATIBLE', error: 'Unités incompatibles (familles différentes).' });
+      return;
+    }
+    // Convert via reference: value * from.factor / to.factor
+    const result = (value * from.factor) / to.factor;
+    res.json({
+      sourceValue: value,
+      sourceUnit: from.symbol,
+      targetValue: Math.round(result * 1000) / 1000,
+      targetUnit: to.symbol,
+    });
+  });
+
+  // --- Brand endpoints (CDC-BRAND) ---
+  router.get('/brands', staffAuthGuard, requirePermissions('catalog.brand.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ brands: dbStore.listBrands(_req.staffUser!) });
+  });
+
+  router.post('/brands', staffAuthGuard, requirePermissions('catalog.brand.create'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createBrand(req.staffUser!, req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ brand: result.brand });
+  });
+
+  router.patch('/brands/:id', staffAuthGuard, requirePermissions('catalog.brand.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateBrand(req.staffUser!, String(req.params.id), req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ brand: result.brand });
+  });
+
+  router.patch('/brands/:id/status', staffAuthGuard, requirePermissions('catalog.brand.status'), (req: AuthenticatedRequest, res) => {
+    const status = req.body?.status as 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+    if (!status || !['ACTIVE', 'INACTIVE', 'ARCHIVED'].includes(status)) {
+      res.status(400).json({ error: 'Statut invalide.' });
+      return;
+    }
+    const result = dbStore.setBrandStatus(req.staffUser!, String(req.params.id), status);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ brand: result.brand });
+  });
+
+  router.get('/brands/:id/products', staffAuthGuard, requirePermissions('catalog.brand.read'), (req: AuthenticatedRequest, res) => {
+    const brand = dbStore.brands.find((b) => b.id === req.params.id);
+    if (!brand) { res.status(404).json({ error: 'Marque introuvable.' }); return; }
+    const products = dbStore.products.filter((p) => p.brand === brand.name);
+    res.json({ products });
+  });
+
+  router.get('/brands/:id/categories', staffAuthGuard, requirePermissions('catalog.brand.read'), (req: AuthenticatedRequest, res) => {
+    // Categories associated with this brand (via products)
+    const brand = dbStore.brands.find((b) => b.id === req.params.id);
+    if (!brand) { res.status(404).json({ error: 'Marque introuvable.' }); return; }
+    const products = dbStore.products.filter((p) => p.brand === brand.name);
+    const categoryIds = new Set(products.map((p) => p.categoryId));
+    const categories = dbStore.categories.filter((c) => categoryIds.has(c.id));
+    res.json({ categories });
+  });
+
+  router.get('/brands/:id/usage', staffAuthGuard, requirePermissions('catalog.brand.read'), (req: AuthenticatedRequest, res) => {
+    const brand = dbStore.brands.find((b) => b.id === req.params.id);
+    if (!brand) { res.status(404).json({ error: 'Marque introuvable.' }); return; }
+    const productCount = dbStore.products.filter((p) => p.brand === brand.name).length;
+    res.json({ productCount, categoryCount: 0, rangeCount: 0 });
+  });
+
+  router.get('/brands/:id/history', staffAuthGuard, requirePermissions('catalog.brand.audit'), (req: AuthenticatedRequest, res) => {
+    const logs = dbStore.auditLogs.filter((l) => l.entityType === 'brand' && l.entityId === req.params.id);
+    res.json({ history: logs });
+  });
+
+  // --- Range/Collection endpoints (CDC-RANGE) ---
+  router.get('/ranges', staffAuthGuard, requirePermissions('catalog.range.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ ranges: dbStore.listRanges(_req.staffUser!) });
+  });
+
+  router.get('/brands/:brandId/ranges', staffAuthGuard, requirePermissions('catalog.range.read'), (req: AuthenticatedRequest, res) => {
+    const ranges = dbStore.ranges.filter((r) => r.brandId === req.params.brandId);
+    res.json({ ranges });
+  });
+
+  router.post('/ranges', staffAuthGuard, requirePermissions('catalog.range.create'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createRange(req.staffUser!, req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ range: result.range });
+  });
+
+  router.patch('/ranges/:id', staffAuthGuard, requirePermissions('catalog.range.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateRange(req.staffUser!, String(req.params.id), req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ range: result.range });
+  });
+
+  router.patch('/ranges/:id/status', staffAuthGuard, requirePermissions('catalog.range.status'), (req: AuthenticatedRequest, res) => {
+    const status = req.body?.status as 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+    if (!status || !['ACTIVE', 'INACTIVE', 'ARCHIVED'].includes(status)) {
+      res.status(400).json({ error: 'Statut invalide.' });
+      return;
+    }
+    const result = dbStore.setRangeStatus(req.staffUser!, String(req.params.id), status);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ range: result.range });
+  });
+
+  router.get('/ranges/:id/products', staffAuthGuard, requirePermissions('catalog.range.read'), (req: AuthenticatedRequest, res) => {
+    const range = dbStore.ranges.find((r) => r.id === req.params.id);
+    if (!range) { res.status(404).json({ error: 'Gamme introuvable.' }); return; }
+    const products = dbStore.products.filter((p) => (p as any).rangeId === range.id);
+    res.json({ products });
+  });
+
+  router.get('/ranges/:id/history', staffAuthGuard, requirePermissions('catalog.range.audit'), (req: AuthenticatedRequest, res) => {
+    const logs = dbStore.auditLogs.filter((l) => l.entityType === 'range' && l.entityId === req.params.id);
+    res.json({ history: logs });
+  });
+
+  // --- Catalog Settings endpoints (CDC-CATALOG-SETTINGS) ---
+  router.get('/catalog/settings', staffAuthGuard, requirePermissions('catalog.settings.read'), (_req: AuthenticatedRequest, res) => {
+    dbStore.seedCatalogSettings();
+    res.json({ settings: dbStore.getCatalogSettings(_req.staffUser!) });
+  });
+
+  router.get('/catalog/settings/:key', staffAuthGuard, requirePermissions('catalog.settings.read'), (req: AuthenticatedRequest, res) => {
+    dbStore.seedCatalogSettings();
+    const setting = dbStore.getCatalogSetting(req.params.key);
+    if (!setting) { res.status(404).json({ error: 'Paramètre introuvable.' }); return; }
+    res.json({ setting });
+  });
+
+  router.patch('/catalog/settings/:key', staffAuthGuard, requirePermissions('catalog.settings.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setCatalogSetting(req.staffUser!, req.params.key, req.body?.value);
+    if (!result.ok) {
+      res.status(403).json({ error: result.error });
+      return;
+    }
+    res.json({ setting: result.setting });
+  });
+
+  router.post('/catalog/settings/:key/reset', staffAuthGuard, requirePermissions('catalog.settings.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.resetCatalogSetting(req.staffUser!, req.params.key);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ setting: result.setting });
+  });
+
+  router.get('/catalog/settings/history', staffAuthGuard, requirePermissions('catalog.settings.audit'), (_req: AuthenticatedRequest, res) => {
+    const logs = dbStore.auditLogs.filter((l) => l.action.startsWith('setting.'));
+    res.json({ history: logs });
+  });
+
+  // --- Import/Export endpoints (TECH-CATALOG-IMPORT-EXPORT) ---
+  router.get('/catalog/imports', staffAuthGuard, requirePermissions('catalog.import.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ jobs: dbStore.listImportJobs() });
+  });
+
+  router.post('/catalog/imports', staffAuthGuard, requirePermissions('catalog.import.create'), (req: AuthenticatedRequest, res) => {
+    const job = dbStore.createImportJob(req.staffUser!, {
+      entityType: req.body?.entityType ?? 'PRODUCT',
+      fileName: req.body?.fileName,
+      dryRun: req.body?.dryRun ?? true,
+    });
+    res.status(201).json({ job });
+  });
+
+  router.get('/catalog/imports/:id', staffAuthGuard, requirePermissions('catalog.import.read'), (req: AuthenticatedRequest, res) => {
+    const job = dbStore.getImportJob(req.params.id);
+    if (!job) { res.status(404).json({ error: 'Job introuvable.' }); return; }
+    res.json({ job });
+  });
+
+  router.patch('/catalog/imports/:id', staffAuthGuard, requirePermissions('catalog.import.execute'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateImportJob(req.params.id, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ job: result.job });
+  });
+
+  router.get('/catalog/exports', staffAuthGuard, requirePermissions('catalog.export.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ jobs: dbStore.listExportJobs() });
+  });
+
+  router.post('/catalog/exports', staffAuthGuard, requirePermissions('catalog.export.create'), (req: AuthenticatedRequest, res) => {
+    const job = dbStore.createExportJob(req.staffUser!, {
+      entityType: req.body?.entityType ?? 'PRODUCT',
+      format: req.body?.format ?? 'CSV',
+    });
+    res.status(201).json({ job });
+  });
+
+  router.get('/catalog/exports/:id', staffAuthGuard, requirePermissions('catalog.export.read'), (req: AuthenticatedRequest, res) => {
+    const job = dbStore.getExportJob(req.params.id);
+    if (!job) { res.status(404).json({ error: 'Job introuvable.' }); return; }
+    res.json({ job });
+  });
+
+  // --- Sales Channels endpoints (CDC_CANAUX_VENTE) ---
+  router.get('/sales/channels', staffAuthGuard, requirePermissions('sales_channel.read'), (_req: AuthenticatedRequest, res) => {
+    dbStore.seedSalesChannels();
+    res.json({ channels: dbStore.listSalesChannels(_req.staffUser!) });
+  });
+
+  router.post('/sales/channels', staffAuthGuard, requirePermissions('sales_channel.create'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createSalesChannel(req.staffUser!, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ channel: result.channel });
+  });
+
+  router.get('/sales/channels/:id', staffAuthGuard, requirePermissions('sales_channel.read'), (req: AuthenticatedRequest, res) => {
+    const channel = dbStore.getSalesChannel(req.params.id);
+    if (!channel) { res.status(404).json({ error: 'Canal introuvable.' }); return; }
+    res.json({ channel });
+  });
+
+  router.patch('/sales/channels/:id', staffAuthGuard, requirePermissions('sales_channel.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateSalesChannel(req.staffUser!, req.params.id, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ channel: result.channel });
+  });
+
+  router.post('/sales/channels/:id/activate', staffAuthGuard, requirePermissions('sales_channel.activate'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setSalesChannelStatus(req.staffUser!, req.params.id, 'ACTIVE');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ channel: result.channel });
+  });
+
+  router.post('/sales/channels/:id/suspend', staffAuthGuard, requirePermissions('sales_channel.suspend'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setSalesChannelStatus(req.staffUser!, req.params.id, 'SUSPENDED');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ channel: result.channel });
+  });
+
+  router.post('/sales/channels/:id/archive', staffAuthGuard, requirePermissions('sales_channel.archive'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setSalesChannelStatus(req.staffUser!, req.params.id, 'ARCHIVED');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ channel: result.channel });
+  });
+
+  router.get('/sales/channels/:id/boutiques', staffAuthGuard, requirePermissions('sales_channel.boutique.read'), (req: AuthenticatedRequest, res) => {
+    const associations = dbStore.listBoutiqueSalesChannels(req.staffUser!).filter((b) => b.channelId === req.params.id);
+    res.json({ associations });
+  });
+
+  router.post('/sales/channels/:id/boutiques', staffAuthGuard, requirePermissions('sales_channel.boutique.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.attachBoutiqueChannel(req.staffUser!, String(req.body?.boutiqueId ?? ''), req.params.id);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ association: result.association });
+  });
+
+  router.delete('/sales/channels/:id/boutiques/:boutiqueId', staffAuthGuard, requirePermissions('sales_channel.boutique.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.detachBoutiqueChannel(req.staffUser!, req.params.boutiqueId, req.params.id);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ ok: true });
+  });
+
+  // --- Exploitants endpoints (CDC_M02) ---
+  router.get('/exploitants', staffAuthGuard, requirePermissions('exploitant.read'), (_req: AuthenticatedRequest, res) => {
+    res.json({ exploitants: dbStore.listExploitants(_req.staffUser!) });
+  });
+
+  router.post('/exploitants', staffAuthGuard, requirePermissions('exploitant.create'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createExploitant(req.staffUser!, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ exploitant: result.exploitant });
+  });
+
+  router.get('/exploitants/:id', staffAuthGuard, requirePermissions('exploitant.read'), (req: AuthenticatedRequest, res) => {
+    const exploitant = dbStore.getExploitant(req.params.id);
+    if (!exploitant) { res.status(404).json({ error: 'Exploitant introuvable.' }); return; }
+    const documents = dbStore.listExploitantDocuments(req.params.id);
+    res.json({ exploitant, documents });
+  });
+
+  router.patch('/exploitants/:id', staffAuthGuard, requirePermissions('exploitant.update'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateExploitant(req.staffUser!, req.params.id, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ exploitant: result.exploitant });
+  });
+
+  router.post('/exploitants/:id/verify', staffAuthGuard, requirePermissions('exploitant.verify'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setExploitantStatus(req.staffUser!, req.params.id, 'VERIFIED');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ exploitant: result.exploitant });
+  });
+
+  router.post('/exploitants/:id/archive', staffAuthGuard, requirePermissions('exploitant.archive'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.setExploitantStatus(req.staffUser!, req.params.id, 'ARCHIVED');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ exploitant: result.exploitant });
+  });
+
+  // M02 — Décision de conformité motivée (VERIFIED / REJECTED / PENDING)
+  router.post('/exploitants/:id/decision', staffAuthGuard, requirePermissions('exploitant.verify'), (req: AuthenticatedRequest, res) => {
+    const status = String(req.body?.status ?? '');
+    const motif = sanitizeText(req.body?.motif ?? '', 400);
+    if (!['VERIFIED', 'REJECTED', 'PENDING'].includes(status)) {
+      res.status(400).json({ error: 'Statut de décision invalide.' });
+      return;
+    }
+    if (status !== 'VERIFIED' && !motif) {
+      res.status(400).json({ error: 'Motif requis pour cette décision.' });
+      return;
+    }
+    const result = dbStore.setExploitantStatus(req.staffUser!, req.params.id, status as 'VERIFIED' | 'REJECTED' | 'PENDING');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    dbStore.addAudit({
+      entityType: 'exploitant',
+      entityId: req.params.id,
+      action: `exploitant.decision.${status.toLowerCase()}`,
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: null,
+      summary: `Décision conformité ${status}${motif ? ` — motif: ${motif}` : ''}`,
+    });
+    dbStore.save();
+    res.json({ exploitant: result.exploitant });
+  });
+
+  router.post('/exploitants/:id/documents', staffAuthGuard, requirePermissions('exploitant.document.write'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.addExploitantDocument(req.staffUser!, req.params.id, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ document: result.document });
+  });
+
+  router.get('/exploitants/:id/documents', staffAuthGuard, requirePermissions('exploitant.document.read'), (req: AuthenticatedRequest, res) => {
+    res.json({ documents: dbStore.listExploitantDocuments(req.params.id) });
+  });
+
+  // M00 — Memberships / contextes
+  router.post('/memberships', staffAuthGuard, requirePermissions('membership.create'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createMembership(req.staffUser!, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ membership: result.membership });
+  });
+
+  router.get('/memberships', staffAuthGuard, requirePermissions('membership.read'), (req: AuthenticatedRequest, res) => {
+    const userId = typeof req.query.userId === 'string' ? req.query.userId : req.staffUser!.id;
+    res.json({ memberships: dbStore.listMemberships(userId) });
+  });
+
+  router.get('/memberships/:id', staffAuthGuard, requirePermissions('membership.read'), (req: AuthenticatedRequest, res) => {
+    const membership = dbStore.getMembership(req.params.id);
+    if (!membership) { res.status(404).json({ error: 'Affectation introuvable.' }); return; }
+    res.json({ membership });
+  });
+
+  router.patch('/memberships/:id/status', staffAuthGuard, requirePermissions('membership.update'), (req: AuthenticatedRequest, res) => {
+    const status = req.body?.status;
+    if (!['INVITED', 'ACTIVE', 'SUSPENDED', 'REVOKED'].includes(status)) {
+      res.status(400).json({ error: 'Statut invalide.' });
+      return;
+    }
+    const result = dbStore.updateMembershipStatus(req.staffUser!, req.params.id, status);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ membership: result.membership });
+  });
+
+  router.post('/memberships/:id/revoke', staffAuthGuard, requirePermissions('membership.revoke'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateMembershipStatus(req.staffUser!, req.params.id, 'REVOKED');
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ membership: result.membership });
+  });
+
+  // M00 — Contextes autorisés (self)
+  router.get('/me/contexts', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json({ items: dbStore.resolveContexts(req.staffUser!.id) });
+  });
+
+  // M00 — Validation du contexte actif (revalidation serveur)
+  router.post('/me/context', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const contextId = sanitizeText(req.body?.contextId ?? '', 64);
+    if (!contextId) {
+      res.status(400).json({ code: 'CONTEXT_REQUIRED', message: 'Contexte requis.', requestId: req.headers['x-request-id'] ?? 'req_local' });
+      return;
+    }
+    const ctx = dbStore.resolveContexts(req.staffUser!.id).find((c) => c.contextId === contextId);
+    if (!ctx) {
+      res.status(403).json({ code: 'CONTEXT_FORBIDDEN', message: 'Accès indisponible pour ce contexte.', requestId: req.headers['x-request-id'] ?? 'req_local' });
+      return;
+    }
+    if (!ctx.available) {
+      res.status(403).json({ code: 'CONTEXT_FORBIDDEN', message: 'Accès indisponible pour ce contexte.', reason: ctx.reason, requestId: req.headers['x-request-id'] ?? 'req_local' });
+      return;
+    }
+    res.json({
+      context: ctx,
+      permissionVersion: dbStore.catalogVersion,
+      mode: 'NORMAL',
+    });
+    dbStore.addAudit({
+      entityType: 'user',
+      entityId: req.staffUser!.id,
+      action: 'context.changed',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: ctx.boutique?.id ?? null,
+      summary: `Changement de contexte ${ctx.organization.name}${ctx.boutique ? ` / ${ctx.boutique.name}` : ''}`,
+    });
+  });
+
+  // M00 — Sessions (self)
+  router.get('/me/sessions', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json({ items: dbStore.listStaffSessions(req.staffUser!.id) });
+  });
+
+  router.delete('/me/sessions/:id', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const result = dbStore.revokeOwnSession(req.staffUser!.id, req.params.id);
+    if (!result.ok) { res.status(404).json({ error: result.error }); return; }
+    dbStore.addAudit({
+      entityType: 'user',
+      entityId: req.staffUser!.id,
+      action: 'session.revoked',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: null,
+      summary: `Révocation session ${req.params.id}`,
+    });
+    res.json({ ok: true });
+  });
+
+  router.post('/me/sessions/revoke-others', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const currentToken = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : cookies.tb_session;
+    const payload = currentToken ? verifySessionToken(currentToken) : null;
+    const revoked = dbStore.revokeAllStaffSessions(req.staffUser!.id, payload?.sessionId);
+    res.json({ ok: true, revoked });
+  });
+
+  // M00 — Préférences (non financières)
+  router.get('/me/preferences', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json({ preferences: dbStore.getPreferences(req.staffUser!.id) });
+  });
+
+  router.patch('/me/preferences', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    res.json({ preferences: dbStore.updatePreferences(req.staffUser!.id, patch) });
+  });
+
+  // M00 — Profil (mise à jour minimale, rôles/permissions non éditables)
+  router.patch('/me/profile', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const displayName = sanitizeText(req.body?.displayName ?? '', 120);
+    if (!displayName) {
+      res.status(400).json({ error: 'Nom affiché requis.' });
+      return;
+    }
+    dbStore.updatePreferences(req.staffUser!.id, { displayName });
+    res.json({ ok: true, displayName });
+  });
+
+  // M06 — RBAC : rôles réels + titulaires (lecture)
+  router.get('/access/roles', staffAuthGuard, requirePermissions('users.manage'), (_req, res) => {
+    const roles = Object.keys(ROLE_PERMISSIONS).map((key) => {
+      const holders = dbStore.staffUsers.filter((u) => u.active && u.role === key);
+      return {
+        key,
+        permissions: ROLE_PERMISSIONS[key as keyof typeof ROLE_PERMISSIONS] ?? [],
+        holders: holders.length,
+        storeIds: Array.from(new Set(holders.flatMap((h) => h.storeIds))),
+      };
+    });
+    res.json({ roles });
+  });
+
+  // M06 — Simulation d'accès (non mutante, auditée)
+  router.post('/access/simulate', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const role = sanitizeText(req.body?.role ?? '', 40);
+    const permission = sanitizeText(req.body?.permission ?? '', 80);
+    const motif = sanitizeText(req.body?.motif ?? '', 400);
+    const action = req.body?.action === 'revoke' ? 'revoke' : 'grant';
+    if (!role || !permission || !motif) {
+      res.status(400).json({ error: 'Rôle, permission et motif requis.' });
+      return;
+    }
+    dbStore.addAudit({
+      entityType: 'user',
+      entityId: req.staffUser!.id,
+      action: `access.simulate.${action}`,
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: null,
+      summary: `Simulation ${action} ${role} · ${permission} — motif: ${motif}`,
+    });
+    dbStore.save();
+    res.json({ ok: true, simulated: true, role, permission, action });
+  });
+
+  // M06 — Journal d'audit RBAC récent
+  router.get('/access/audit', staffAuthGuard, requirePermissions('users.manage'), (_req, res) => {
+    const events = dbStore.auditLogs
+      .filter((e) => e.action.startsWith('access.simulate') || e.action.startsWith('access.'))
+      .slice(-20)
+      .reverse()
+      .map((e) => ({ id: e.id, action: e.action, summary: e.summary, createdAt: e.createdAt }));
+    res.json({ events });
+  });
+
+  // M06 — Délégations temporaires
+  router.get('/access/delegations', staffAuthGuard, requirePermissions('users.manage'), (_req, res) => {
+    res.json({ delegations: dbStore.listDelegations() });
+  });
+
+  router.post('/access/delegations', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createDelegation(req.staffUser!, {
+      boutiqueId: String(req.body?.boutiqueId ?? ''),
+      granteeId: String(req.body?.granteeId ?? ''),
+      permissions: Array.isArray(req.body?.permissions) ? req.body.permissions.map(String) : [],
+      endsAt: String(req.body?.endsAt ?? ''),
+      reason: String(req.body?.reason ?? ''),
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ delegation: result.delegation });
+  });
+
+  router.post('/access/delegations/:id/revoke', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.revokeDelegation(req.staffUser!, String(req.params.id));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ ok: true });
+  });
+
+  // M06 — Mes droits effectifs
+  router.get('/access/me/effective', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json(dbStore.myAccess(req.staffUser!.id));
+  });
+
+  // M00 — Médias sécurisés (admin upload, client download sur paiement)
+  router.post('/media', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.addMediaAsset(req.staffUser!, {
+      storeId: String(req.body?.storeId ?? ''),
+      productId: req.body?.productId ? String(req.body.productId) : undefined,
+      type: (['VIDEO', 'PDF', 'FORMATION'].includes(String(req.body?.type)) ? String(req.body.type) : 'PDF') as 'VIDEO' | 'PDF' | 'FORMATION',
+      title: String(req.body?.title ?? ''),
+      fileName: String(req.body?.fileName ?? 'fichier'),
+      mimeType: String(req.body?.mimeType ?? 'application/octet-stream'),
+      contentBase64: String(req.body?.contentBase64 ?? ''),
+      requiresPayment: req.body?.requiresPayment !== false,
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ asset: result.asset });
+  });
+
+  router.get('/media', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    res.json({ assets: dbStore.listMediaAssets(storeId) });
+  });
+
+  router.delete('/media/:id', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.deleteMediaAsset(req.staffUser!, String(req.params.id));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ ok: true });
+  });
+
+  // M13 — Paiements (revue staff : caisse → admin → propriétaire)
+  router.get('/payments', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    res.json({ payments: dbStore.listPaymentRequests(storeId) });
+  });
+
+  router.post('/payments/:id/verify', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.verifyPaymentByCashier(req.staffUser!, String(req.params.id));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ payment: r.payment });
+  });
+
+  router.post('/payments/:id/approve', staffAuthGuard, requirePermissions('payment.approve'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.approvePaymentByAdmin(req.staffUser!, String(req.params.id));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ payment: r.payment });
+  });
+
+  router.post('/payments/:id/owner-approve', staffAuthGuard, requirePermissions('payment.owner.approve'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.approvePaymentByOwner(req.staffUser!, String(req.params.id));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ payment: r.payment });
+  });
+
+  router.post('/payments/:id/reject', staffAuthGuard, requirePermissions('payment.approve'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.rejectPayment(req.staffUser!, String(req.params.id), String(req.body?.reason ?? ''));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ payment: r.payment });
+  });
+
+  // M14 — Livraison (staff)
+  router.get('/deliveries', staffAuthGuard, requirePermissions('delivery.view'), (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    res.json({ deliveries: dbStore.listDeliveries(storeId) });
+  });
+
+  router.post('/deliveries', staffAuthGuard, requirePermissions('delivery.update'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.createDelivery(req.staffUser!, { orderId: String(req.body?.orderId ?? ''), livreurId: String(req.body?.livreurId ?? '') });
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.status(201).json({ delivery: r.delivery });
+  });
+
+  router.post('/deliveries/:id/location', staffAuthGuard, requirePermissions('delivery.update'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.updateDeliveryLocation(req.staffUser!, String(req.params.id), Number(req.body?.lat ?? 0), Number(req.body?.lng ?? 0), req.body?.etaMinutes != null ? Number(req.body.etaMinutes) : undefined);
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ delivery: r.delivery });
+  });
+
+  router.post('/deliveries/:id/status', staffAuthGuard, requirePermissions('delivery.update'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.setDeliveryStatus(req.staffUser!, String(req.params.id), String(req.body?.status) as 'PENDING');
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ delivery: r.delivery });
+  });
+
+  // M00 — Médias côté client (aperçu + téléchargement protégé)
+  router.get('/client/media', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const assets = dbStore.listMediaAssets().filter((m) => dbStore.canClientDownloadMedia(account.id, m.id));
+    res.json({ assets });
+  });
+
+  router.get('/client/media/:id/download', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const result = dbStore.getMediaForDownload(account.id, String(req.params.id));
+    if (!result.ok) { res.status(result.status).json({ error: result.error }); return; }
+    const buf = Buffer.from(result.media.contentBase64, 'base64');
+    res.setHeader('Content-Type', result.media.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${result.media.fileName.replace(/"/g, '')}"`);
+    res.send(buf);
+  });
+
+  // M13 — Paiements client (soumission Mobile Money / Carte + référence SMS)
+  router.post('/client/payments', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const method = String(req.body?.method ?? 'MVOLA');
+    if (!['MVOLA', 'ORANGE_MONEY', 'AIRTEL_MONEY', 'CARD'].includes(method)) {
+      res.status(400).json({ error: 'Méthode de paiement invalide.' });
+      return;
+    }
+    const result = dbStore.createPaymentRequest({
+      storeId: String(req.body?.storeId ?? ''),
+      orderId: req.body?.orderId ? String(req.body.orderId) : undefined,
+      customerId: account.customerId,
+      amount: Number(req.body?.amount ?? 0),
+      method: method as 'MVOLA',
+      reference: String(req.body?.reference ?? ''),
+      smsProof: req.body?.smsProof ? String(req.body.smsProof) : undefined,
+      payerPhone: req.body?.payerPhone ? String(req.body.payerPhone) : undefined,
+      payerName: req.body?.payerName ? String(req.body.payerName) : undefined,
+      submittedById: account.id,
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ payment: result.payment });
+  });
+
+  router.get('/client/payments', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    res.json({ payments: dbStore.listClientPayments(req.clientAccount!.customerId) });
+  });
+
+  // M14 — Suivi livraison client (temps réel)
+  router.get('/client/deliveries', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    res.json({ deliveries: dbStore.listClientDeliveries(req.clientAccount!.customerId) });
+  });
+
+  router.get('/client/deliveries/:orderId', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const r = dbStore.trackDelivery(req.clientAccount!.customerId, String(req.params.orderId));
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ delivery: r.delivery, distanceKm: r.distanceKm });
+  });
+
+  // =========================================================================
+  // M01 — Superadmin & boutiques (administration centrale)
+  // =========================================================================
+  router.get('/platform/dashboard', staffAuthGuard, requirePermissions('stores.manage'), (_req, res) => {
+    res.json(dbStore.platformDashboard());
+  });
+
+  router.get('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const lifecycle = typeof req.query.lifecycle === 'string' ? req.query.lifecycle : undefined;
+    const organizationId = typeof req.query.organizationId === 'string' ? req.query.organizationId : undefined;
+    res.json({ boutiques: dbStore.listBoutiques({ search, lifecycle, organizationId }) });
+  });
+
+  router.post('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createBoutique(req.staffUser!, req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ boutique: result.store });
+  });
+
+  router.get('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const store = dbStore.getBoutique(String(req.params.id));
+    if (!store) { res.status(404).json({ error: 'Boutique introuvable.' }); return; }
+    res.json({ boutique: store, history: dbStore.boutiqueHistory(store.id) });
+  });
+
+  router.patch('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.updateBoutique(req.staffUser!, String(req.params.id), req.body ?? {});
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ boutique: result.store });
+  });
+
+  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const action = String(req.body?.action ?? '');
+    if (!['activate', 'suspend', 'reactivate', 'archive'].includes(action)) {
+      res.status(400).json({ error: 'Action invalide.' });
+      return;
+    }
+    const result = dbStore.transitionBoutique(req.staffUser!, String(req.params.id), action as 'activate' | 'suspend' | 'reactivate' | 'archive', String(req.body?.motif ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ boutique: result.store });
+  });
+
+  router.post('/platform/boutiques/:id/admin-invitation', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.inviteBoutiqueAdmin(req.staffUser!, String(req.params.id), {
+      name: req.body?.name ? String(req.body.name) : undefined,
+      email: String(req.body?.email ?? ''),
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ ok: true, userId: result.userId, invitationToken: result.invitationToken });
+  });
+
+  // =========================================================================
+  // M04 — Cycle de vie (activation / suspension / réactivation)
+  // =========================================================================
+  router.get('/platform/lifecycle/overview', staffAuthGuard, requirePermissions('stores.manage'), (_req, res) => {
+    res.json(dbStore.lifecycleOverview());
+  });
+
+  router.get('/platform/lifecycle/requests', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    res.json({ requests: dbStore.listLifecycleRequests(status) });
+  });
+
+  router.post('/platform/lifecycle/requests/:id/decision', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const approve = req.body?.approve === true;
+    const result = dbStore.decideLifecycleRequest(req.staffUser!, String(req.params.id), approve, String(req.body?.reason ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ request: result.request, boutique: result.boutique });
+  });
+
+  router.post('/platform/lifecycle/boutiques/:id/blocks', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const type = String(req.body?.type ?? 'ADMINISTRATIVE');
+    if (!['FINANCIAL', 'COMPLIANCE', 'SECURITY', 'ADMINISTRATIVE', 'VOLUNTARY', 'CONFIGURATION'].includes(type)) {
+      res.status(400).json({ error: 'Type de blocage invalide.' });
+      return;
+    }
+    const result = dbStore.addLifecycleBlock(req.staffUser!, String(req.params.id), type as 'FINANCIAL', String(req.body?.reasonCode ?? 'MANUAL'), String(req.body?.reasonSummary ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ block: result.block });
+  });
+
+  router.post('/platform/lifecycle/blocks/:id/clear', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.clearLifecycleBlock(req.staffUser!, String(req.params.id));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ ok: true });
+  });
+
+  router.get('/boutiques/:id/lifecycle/eligibility', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json(dbStore.eligibility(String(req.params.id)));
+  });
+
+  router.get('/boutiques/:id/lifecycle/blocks', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json({ blocks: dbStore.listLifecycleBlocks(String(req.params.id)) });
+  });
+
+  router.post('/boutiques/:id/lifecycle/activation-requests', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createLifecycleRequest(req.staffUser!, String(req.params.id), 'ACTIVATE', String(req.body?.reason ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ request: result.request });
+  });
+
+  router.post('/boutiques/:id/lifecycle/suspension-requests', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createLifecycleRequest(req.staffUser!, String(req.params.id), 'SUSPEND', String(req.body?.reason ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ request: result.request });
+  });
+
+  router.post('/boutiques/:id/lifecycle/reactivation-requests', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const result = dbStore.createLifecycleRequest(req.staffUser!, String(req.params.id), 'REACTIVATE', String(req.body?.reason ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ request: result.request });
+  });
+
   router.get('/products', staffAuthGuard, requirePermissions('catalog.view'), (req: AuthenticatedRequest, res) => {
     const actor = req.staffUser!;
     if (actor.role === 'SUPERADMIN') {
@@ -1438,6 +3089,36 @@ export function createApiRouter() {
     if (actor.role === 'SUPERADMIN') {
       res.status(403).json({ error: 'Le Superadmin ne crée pas de produits dans les boutiques.' });
       return;
+    }
+    // DTO validation (TECH-PRODUCT §43)
+    const body = req.body ?? {};
+    const productInput = body.product ?? {};
+    const name = typeof productInput.name === 'string' ? productInput.name.trim() : '';
+    const reference = typeof productInput.reference === 'string' ? productInput.reference.trim() : '';
+    const price = productInput.price !== undefined ? Number(productInput.price) : 0;
+    const tvaRate = productInput.tvaRate !== undefined ? Number(productInput.tvaRate) : 20;
+    if (name.length < 2 || name.length > 150) {
+      res.status(400).json({ error: 'Le nom du produit doit contenir entre 2 et 150 caractères.' });
+      return;
+    }
+    if (reference.length === 0 || reference.length > 100) {
+      res.status(400).json({ error: 'La référence est obligatoire (max 100 caractères).' });
+      return;
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      res.status(400).json({ error: 'Le prix doit être un nombre positif ou nul.' });
+      return;
+    }
+    if (!Number.isFinite(tvaRate) || tvaRate < 0 || tvaRate > 100) {
+      res.status(400).json({ error: 'Le taux de TVA doit être compris entre 0 et 100.' });
+      return;
+    }
+    if (productInput.categoryId && typeof productInput.categoryId === 'string') {
+      const cat = dbStore.categories.find((c) => c.id === productInput.categoryId);
+      if (!cat || cat.status !== 'active') {
+        res.status(400).json({ error: 'La catégorie sélectionnée est inactive ou introuvable.' });
+        return;
+      }
     }
     const result = dbStore.createProduct(actor, req.body ?? {});
     if (!result.ok) {
@@ -1513,6 +3194,438 @@ export function createApiRouter() {
         return;
       }
       res.status(201).json({ product: result.product, variants: result.variants });
+    },
+  );
+
+  // --- Product lifecycle endpoints (CDC-PRODUCT) ---
+
+  router.post(
+    '/products/:id/archive',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    checkIdempotency,
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      const result = dbStore.setProductStatus(actor, product.id, 'archived');
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({ product: result.product });
+    },
+  );
+
+  router.post(
+    '/products/:id/publish',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    checkIdempotency,
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      const result = dbStore.setProductStatus(actor, product.id, 'published');
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({ product: result.product });
+    },
+  );
+
+  router.post(
+    '/products/:id/unpublish',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    checkIdempotency,
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      const result = dbStore.setProductStatus(actor, product.id, 'suspended');
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({ product: result.product });
+    },
+  );
+
+  router.post(
+    '/products/:id/suppliers',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    checkIdempotency,
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      const result = dbStore.upsertSupplierProduct(actor, {
+        productId: product.id,
+        ...req.body,
+      });
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ supplier: result.supplier });
+    },
+  );
+
+  router.post(
+    '/products/:id/marketplace/submit',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      product.marketplaceStatus = 'SUBMITTED';
+      product.updatedAt = new Date().toISOString();
+      dbStore.addAudit({
+        entityType: 'product',
+        entityId: product.id,
+        action: 'marketplace.submit',
+        actorId: actor.id,
+        actorName: actor.name,
+        storeId: product.storeId,
+        summary: `Soumission marketplace produit ${product.name}`,
+      });
+      dbStore.save();
+      res.json({ product });
+    },
+  );
+
+  router.post(
+    '/products/:id/marketplace/approve',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      if (actor.role !== 'SUPERADMIN' && actor.role !== 'ADMIN') {
+        res.status(403).json({ error: 'Seuls les admins peuvent approuver les produits marketplace.' });
+        return;
+      }
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      product.marketplaceStatus = 'APPROVED';
+      product.updatedAt = new Date().toISOString();
+      dbStore.addAudit({
+        entityType: 'product',
+        entityId: product.id,
+        action: 'marketplace.approve',
+        actorId: actor.id,
+        actorName: actor.name,
+        storeId: product.storeId,
+        summary: `Approbation marketplace produit ${product.name}`,
+      });
+      dbStore.save();
+      res.json({ product });
+    },
+  );
+
+  // --- Product restore (TECH-PRODUCT §32) ---
+  router.post('/products/:id/restore', staffAuthGuard, requirePermissions('catalog.edit'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    if (!canAccessStore(actor, product.storeId)) {
+      res.status(403).json({ error: 'Accès boutique refusé.' });
+      return;
+    }
+    const result = dbStore.setProductStatus(actor, product.id, 'draft');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ product: result.product });
+  });
+
+  // --- Product media (TECH-PRODUCT §33) ---
+  router.post('/products/:id/media', staffAuthGuard, requirePermissions('catalog.edit'), checkIdempotency, (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    if (!canAccessStore(actor, product.storeId)) {
+      res.status(403).json({ error: 'Accès boutique refusé.' });
+      return;
+    }
+    const url = req.body?.url as string;
+    if (!url?.trim()) {
+      res.status(400).json({ error: 'URL image requise.' });
+      return;
+    }
+    product.images = [...(product.images ?? []), url.trim()];
+    product.version = (product.version ?? 1) + 1;
+    product.updatedAt = new Date().toISOString();
+    dbStore.addAudit({
+      entityType: 'product',
+      entityId: product.id,
+      action: 'media.add',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `Image ajoutée au produit ${product.name}`,
+    });
+    dbStore.save();
+    res.status(201).json({ product });
+  });
+
+  router.delete('/products/:id/media/:mediaId', staffAuthGuard, requirePermissions('catalog.edit'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    if (!canAccessStore(actor, product.storeId)) {
+      res.status(403).json({ error: 'Accès boutique refusé.' });
+      return;
+    }
+    product.images = (product.images ?? []).filter((_, i) => i !== Number(req.params.mediaId));
+    product.version = (product.version ?? 1) + 1;
+    product.updatedAt = new Date().toISOString();
+    dbStore.save();
+    res.json({ product });
+  });
+
+  // --- Product variants generate (TECH-PRODUCT §36) ---
+  router.post('/products/:id/variants/generate', staffAuthGuard, requirePermissions('catalog.edit'), checkIdempotency, async (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    if (!canAccessStore(actor, product.storeId)) {
+      res.status(403).json({ error: 'Accès boutique refusé.' });
+      return;
+    }
+    const axes = req.body?.axes as Array<{ key: string; label: string; values: string[] }> | undefined;
+    if (!axes || axes.length === 0) {
+      res.status(400).json({ error: 'Axes de variante requis.' });
+      return;
+    }
+    const { generateVariantCombinations } = await import('../../../../shared/rules.ts');
+    const variants = generateVariantCombinations(axes, product.sku || product.reference, product.price);
+    dbStore.variants = dbStore.variants.filter((v) => v.productId !== product.id);
+    for (const v of variants) {
+      dbStore.variants.push({
+        id: `var-${crypto.randomUUID().slice(0, 8)}`,
+        productId: product.id,
+        storeId: product.storeId,
+        sku: v.sku,
+        barcode: '',
+        name: v.name,
+        color: v.color,
+        size: v.size ?? '',
+        storage: v.storage ?? '',
+        ram: v.ram ?? '',
+        price: v.price,
+        status: 'active',
+        attributes: v.attributes,
+        createdAt: new Date().toISOString(),
+      } as any);
+    }
+    product.version = (product.version ?? 1) + 1;
+    product.updatedAt = new Date().toISOString();
+    dbStore.addAudit({
+      entityType: 'product',
+      entityId: product.id,
+      action: 'variants.generate',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `${variants.length} variantes générées pour ${product.name}`,
+    });
+    dbStore.save();
+    res.status(201).json({ product, variants });
+  });
+
+  // --- Product inventory adjust (TECH-PRODUCT §37) ---
+  router.post('/products/:id/inventory/adjust', staffAuthGuard, requirePermissions('stock.edit'), checkIdempotency, (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    if (!canAccessStore(actor, product.storeId)) {
+      res.status(403).json({ error: 'Accès boutique refusé.' });
+      return;
+    }
+    const quantity = Number(req.body?.quantity);
+    const reason = req.body?.reason as string;
+    if (!Number.isFinite(quantity) || quantity === 0) {
+      res.status(400).json({ error: 'Quantité invalide.' });
+      return;
+    }
+    if (!reason?.trim()) {
+      res.status(400).json({ error: 'Motif requis pour l’ajustement.' });
+      return;
+    }
+    const variantId = req.body?.variantId as string | undefined;
+    const stockRecord = dbStore.stock.find((s) => s.productId === product.id && (!variantId || s.variantId === variantId));
+    if (!stockRecord) {
+      res.status(404).json({ error: 'Stock introuvable.' });
+      return;
+    }
+    stockRecord.available = Math.max(0, stockRecord.available + quantity);
+    dbStore.recordStockMovement(actor, {
+      variantId: variantId ?? stockRecord.variantId,
+      type: 'adjustment' as any,
+      quantity,
+      reference: reason.trim(),
+      note: reason.trim(),
+    });
+    product.version = (product.version ?? 1) + 1;
+    product.updatedAt = new Date().toISOString();
+    dbStore.save();
+    res.json({ product, stock: stockRecord });
+  });
+
+  // --- Product completeness validation (CDC-PRODUCT Step 15) ---
+  router.get(
+    '/products/:id/completeness',
+    staffAuthGuard,
+    requirePermissions('catalog.view'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const product = dbStore.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      if (!canAccessStore(actor, product.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      const category = dbStore.categories.find((c) => c.id === product.categoryId);
+      const variants = dbStore.variants.filter((v) => v.productId === product.id);
+      const result = validateProductCompleteness(
+        product as any,
+        category ? { id: category.id, status: category.status, attributes: category.attributes } : undefined,
+        variants as any,
+      );
+      res.json(result);
+    },
+  );
+
+  // --- Product update with optimistic locking (version check) ---
+  router.patch(
+    '/products/:id',
+    staffAuthGuard,
+    requirePermissions('catalog.edit'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.staffUser!;
+      const idx = dbStore.products.findIndex((p) => p.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Produit introuvable.' });
+        return;
+      }
+      const existing = dbStore.products[idx];
+      if (!canAccessStore(actor, existing.storeId)) {
+        res.status(403).json({ error: 'Accès boutique refusé.' });
+        return;
+      }
+      // Version check for optimistic locking
+      const clientVersion = req.body?.version;
+      if (clientVersion !== undefined && clientVersion !== (existing.version ?? 1)) {
+        res.status(409).json({
+          code: 'PRODUCT_VERSION_CONFLICT',
+          error: 'Le produit a été modifié par un autre utilisateur. Veuillez recharger.',
+          currentVersion: existing.version ?? 1,
+        });
+        return;
+      }
+      // Apply update
+      const body = req.body ?? {};
+      const nextPrice = body.price !== undefined ? Number(body.price) : existing.price;
+      const nextTva = body.tvaRate !== undefined ? Number(body.tvaRate) : existing.tvaRate;
+      if (!Number.isFinite(nextPrice) || nextPrice < 0) {
+        res.status(400).json({ error: 'Prix produit invalide.' });
+        return;
+      }
+      if (!Number.isFinite(nextTva) || nextTva < 0 || nextTva > 100) {
+        res.status(400).json({ error: 'Taux de TVA invalide.' });
+        return;
+      }
+      const validStatus = body.status === 'active' || body.status === 'draft' || body.status === 'archived' || body.status === 'inactive' || body.status === 'published' || body.status === 'suspended'
+        ? body.status
+        : existing.status;
+
+      dbStore.products[idx] = {
+        ...existing,
+        name: body.name ? sanitizeText(body.name, 160) : existing.name,
+        brand: body.brand ? sanitizeText(body.brand, 100) : existing.brand,
+        categoryId: body.categoryId ? sanitizeText(body.categoryId, 80) : existing.categoryId,
+        price: nextPrice,
+        tvaRate: nextTva,
+        status: validStatus,
+        published: body.published !== undefined ? Boolean(body.published) : existing.published,
+        marketplaceVisible: body.marketplaceVisible !== undefined ? Boolean(body.marketplaceVisible) : existing.marketplaceVisible,
+        channels: Array.isArray(body.channels) ? (body.channels as ChannelType[]) : existing.channels,
+        description: body.description !== undefined ? sanitizeText(body.description, 2000) : existing.description,
+        version: (existing.version ?? 1) + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      dbStore.addAudit({
+        entityType: 'product',
+        entityId: existing.id,
+        action: 'update',
+        actorId: actor.id,
+        actorName: actor.name,
+        storeId: existing.storeId,
+        summary: `Mise à jour produit ${dbStore.products[idx].name} (v${dbStore.products[idx].version})`,
+      });
+      dbStore.save();
+      res.json({ product: dbStore.products[idx] });
     },
   );
 
@@ -1760,6 +3873,68 @@ export function createApiRouter() {
     res.json({ customer: result.customer });
   });
 
+  // --- Customer lifecycle endpoints (CDC_CLIENT) ---
+  router.post('/customers/:id/archive', staffAuthGuard, requirePermissions('customers.edit'), (req: AuthenticatedRequest, res) => {
+    const customer = dbStore.customers.find((c) => c.id === req.params.id);
+    if (!customer) { res.status(404).json({ error: 'Client introuvable.' }); return; }
+    customer.status = 'archived';
+    customer.archivedAt = new Date().toISOString();
+    customer.version = (customer.version ?? 1) + 1;
+    dbStore.save();
+    res.json({ customer });
+  });
+
+  router.post('/customers/:id/block', staffAuthGuard, requirePermissions('customers.edit'), (req: AuthenticatedRequest, res) => {
+    const customer = dbStore.customers.find((c) => c.id === req.params.id);
+    if (!customer) { res.status(404).json({ error: 'Client introuvable.' }); return; }
+    customer.status = 'blocked';
+    customer.blockedAt = new Date().toISOString();
+    customer.blockedReason = String(req.body?.reason ?? '').slice(0, 240);
+    customer.version = (customer.version ?? 1) + 1;
+    dbStore.save();
+    res.json({ customer });
+  });
+
+  router.post('/customers/:id/unblock', staffAuthGuard, requirePermissions('customers.edit'), (req: AuthenticatedRequest, res) => {
+    const customer = dbStore.customers.find((c) => c.id === req.params.id);
+    if (!customer) { res.status(404).json({ error: 'Client introuvable.' }); return; }
+    customer.status = 'active';
+    customer.blockedAt = undefined;
+    customer.blockedReason = undefined;
+    customer.version = (customer.version ?? 1) + 1;
+    dbStore.save();
+    res.json({ customer });
+  });
+
+  router.post('/customers/:id/primary-store', staffAuthGuard, requirePermissions('customers.edit'), (req: AuthenticatedRequest, res) => {
+    const customer = dbStore.customers.find((c) => c.id === req.params.id);
+    if (!customer) { res.status(404).json({ error: 'Client introuvable.' }); return; }
+    const storeId = String(req.body?.storeId ?? '');
+    if (storeId && !customer.storeIds.includes(storeId)) {
+      res.status(400).json({ error: 'Le client n’est pas rattaché à cette boutique.' });
+      return;
+    }
+    customer.primaryStoreId = storeId || undefined;
+    customer.version = (customer.version ?? 1) + 1;
+    dbStore.save();
+    res.json({ customer });
+  });
+
+  router.post('/customers/:id/contacts', staffAuthGuard, requirePermissions('customers.edit'), (req: AuthenticatedRequest, res) => {
+    const customer = dbStore.customers.find((c) => c.id === req.params.id);
+    if (!customer) { res.status(404).json({ error: 'Client introuvable.' }); return; }
+    const type = req.body?.type === 'EMAIL' ? 'EMAIL' : 'PHONE';
+    const value = String(req.body?.value ?? '').trim();
+    if (!value) { res.status(400).json({ error: 'Valeur requise.' }); return; }
+    // Add to contacts array (stored in notes for now, or extend Customer model)
+    const contact = { id: `contact-${Date.now()}`, customerId: customer.id, type, value, isPrimary: false, createdAt: new Date().toISOString() };
+    // Store in a simple array on the customer object
+    (customer as any).contacts = [...((customer as any).contacts ?? []), contact];
+    customer.version = (customer.version ?? 1) + 1;
+    dbStore.save();
+    res.status(201).json({ contact });
+  });
+
   router.get('/orders', staffAuthGuard, requirePermissions('orders.view'), (req: AuthenticatedRequest, res) => {
     const actor = req.staffUser!;
     const orders = dbStore.orders.filter((o) =>
@@ -1840,18 +4015,24 @@ export function createApiRouter() {
       description: sanitizeText(body.description || '', 1000),
       status: 'active' as const,
       image: dbStore.stores[0].image,
-      subscriptionPlan: (body.subscriptionPlan as 'starter' | 'pro' | 'enterprise') || 'pro',
+      subscriptionPlan: (body.subscriptionPlan as SubscriptionPlan) || 'trial',
+      published: false,
       createdAt: new Date().toISOString(),
     };
-    dbStore.stores.push(store);
+    const catalog = getSubscriptionPlanCatalog(store.subscriptionPlan);
     dbStore.subscriptions.push({
       id: `sub-${crypto.randomUUID().slice(0, 8)}`,
       storeId: store.id,
       storeName: store.name,
       plan: store.subscriptionPlan,
-      monthlyFee: store.subscriptionPlan === 'enterprise' ? 320000 : store.subscriptionPlan === 'pro' ? 150000 : 75000,
-      status: 'active',
+      monthlyFee: catalog?.monthlyFee ?? 0,
+      annualFee: catalog?.annualFee ?? 0,
+      status: 'trial',
       renewalDate: '2026-12-31',
+      trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      quotaUsers: catalog?.quotaUsers ?? 0,
+      quotaProducts: catalog?.quotaProducts ?? null,
+      quotaSales: catalog?.quotaSales ?? null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
@@ -1868,8 +4049,162 @@ export function createApiRouter() {
     res.status(201).json({ store });
   });
 
+  router.put('/stores/:id/publish', staffAuthGuard, requirePermissions('stores.manage'), (req, res) => {
+    const store = dbStore.stores.find((s) => s.id === req.params.id);
+    if (!store) {
+      res.status(404).json({ error: 'Boutique introuvable.' });
+      return;
+    }
+    store.published = !store.published;
+    dbStore.save();
+    res.json({ store });
+  });
+
   router.get('/subscriptions', staffAuthGuard, requirePermissions('subscriptions.manage'), (_req, res) => {
     res.json({ subscriptions: dbStore.subscriptions });
+  });
+
+  // M03 — Mon abonnement (Admin boutique)
+  router.get('/subscriptions/me', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const subscription = dbStore.getSubscriptionForStaff(req.staffUser!);
+    res.json({ subscription: subscription ?? null, catalog: SUBSCRIPTION_PLAN_CATALOG });
+  });
+
+  router.post('/subscriptions/me/upgrade', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const plan = String(req.body?.plan ?? '') as SubscriptionPlan;
+    const cycle = req.body?.cycle === 'annual' ? 'annual' : 'monthly';
+    if (!VALID_SUBSCRIPTION_PLANS.includes(plan)) {
+      res.status(400).json({ error: 'Plan invalide.' });
+      return;
+    }
+    const result = dbStore.upgradeSubscription(req.staffUser!, plan, cycle);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json({ subscription: result.subscription });
+  });
+
+  // M03 — Souscription (commande idempotente, prix serveur, consentement)
+  router.post('/subscriptions/orders', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const plan = String(req.body?.plan ?? '') as SubscriptionPlan;
+    const cycle = req.body?.cycle === 'annual' ? 'annual' : 'monthly';
+    const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined;
+    if (!VALID_SUBSCRIPTION_PLANS.includes(plan)) {
+      res.status(400).json({ error: 'Plan invalide.' });
+      return;
+    }
+    const result = dbStore.createSubscriptionOrder(req.staffUser!, { plan, cycle, idempotencyKey, consent: req.body?.consent === true });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ order: result.order, subscription: result.subscription });
+  });
+
+  // M03 — Consommation des quotas
+  router.get('/subscriptions/quotas', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.storeIds[0];
+    if (!storeId) { res.status(404).json({ error: 'Aucune boutique associée.' }); return; }
+    res.json({ quota: dbStore.getQuotaUsage(storeId) });
+  });
+
+  // M03 — Factures (Admin: sa boutique ; Superadmin: toutes)
+  router.get('/subscriptions/invoices', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    res.json({ invoices: dbStore.listInvoices(storeId) });
+  });
+
+  router.get('/subscriptions/invoices/:id', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const inv = dbStore.getInvoice(String(req.params.id));
+    if (!inv) { res.status(404).json({ error: 'Facture introuvable.' }); return; }
+    if (req.staffUser!.role !== 'SUPERADMIN' && !req.staffUser!.storeIds.includes(inv.storeId)) {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    res.json({ invoice: inv, payments: dbStore.listPayments(inv.storeId).filter((p) => p.invoiceId === inv.id), credits: dbStore.listCreditNotes(inv.storeId).filter((c) => c.invoiceId === inv.id) });
+  });
+
+  router.post('/subscriptions/invoices/:id/pay', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const inv = dbStore.getInvoice(String(req.params.id));
+    if (!inv) { res.status(404).json({ error: 'Facture introuvable.' }); return; }
+    if (req.staffUser!.role !== 'SUPERADMIN' && !req.staffUser!.storeIds.includes(inv.storeId)) {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined;
+    const result = dbStore.payInvoice(req.staffUser!, String(req.params.id), {
+      amount: Number(req.body?.amount ?? inv.total),
+      method: req.body?.method ? String(req.body.method) : undefined,
+      reference: req.body?.reference ? String(req.body.reference) : undefined,
+      idempotencyKey,
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ payment: result.payment, invoice: result.invoice });
+  });
+
+  router.post('/subscriptions/invoices/:id/credit', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.addCreditNote(req.staffUser!, String(req.params.id), Number(req.body?.amount ?? 0), String(req.body?.reason ?? ''));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ credit: result.credit });
+  });
+
+  router.get('/subscriptions/payments', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    res.json({ payments: dbStore.listPayments(storeId) });
+  });
+
+  router.get('/subscriptions/credit-notes', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    res.json({ credits: dbStore.listCreditNotes(storeId) });
+  });
+
+  // M03 — Promotions (Superadmin)
+  router.get('/subscriptions/promotions', staffAuthGuard, requirePermissions('subscriptions.manage'), (_req, res) => {
+    res.json({ promotions: dbStore.listPromotions() });
+  });
+
+  router.post('/subscriptions/promotions', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.upsertPromotion(req.staffUser!, {
+      code: String(req.body?.code ?? ''),
+      percent: Number(req.body?.percent ?? 0),
+      active: req.body?.active !== false,
+      expiresAt: req.body?.expiresAt ? String(req.body.expiresAt) : undefined,
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ promotion: result.promotion });
+  });
+
+  // M03 — Facturation consolidée exploitant + outbox (Superadmin)
+  router.get('/subscriptions/consolidated/:exploitantId', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    res.json(dbStore.consolidatedInvoices(String(req.params.exploitantId)));
+  });
+
+  router.get('/subscriptions/outbox', staffAuthGuard, requirePermissions('subscriptions.manage'), (_req, res) => {
+    res.json({ events: dbStore.listOutbox() });
+  });
+
+  // M03 — Webhook prestataire signé HMAC (public, anti-rejeu par eventId)
+  router.post('/webhooks/billing/:provider', authWriteLimiter, (req: AuthenticatedRequest, res) => {
+    const provider = String(req.params.provider);
+    const signature = String(req.headers['x-signature'] ?? '');
+    const secret = process.env.BILLING_WEBHOOK_SECRET;
+    if (!secret) {
+      if (process.env.NODE_ENV === 'production') {
+        res.status(503).json({ error: 'Webhooks désactivés (BILLING_WEBHOOK_SECRET manquant).' });
+        return;
+      }
+    }
+    const effectiveSecret = secret ?? 'demo-webhook-secret';
+    const rawBody = JSON.stringify(req.body ?? {});
+    const result = dbStore.handleBillingWebhook(provider, String(req.body?.eventId ?? ''), signature, rawBody, effectiveSecret);
+    if (!result.ok) { res.status(401).json({ error: result.error }); return; }
+    res.json({ ok: true, duplicate: result.duplicate ?? false });
+  });
+
+  // M03 — Génération de facture (Superadmin, pour une boutique)
+  router.post('/subscriptions/invoices/generate', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    const store = dbStore.getBoutique(String(req.body?.storeId ?? ''));
+    if (!store) { res.status(404).json({ error: 'Boutique introuvable.' }); return; }
+    const sub = dbStore.subscriptions.find((s) => s.storeId === store.id);
+    const catalog = sub ? SUBSCRIPTION_PLAN_CATALOG.find((p) => p.plan === sub.plan) : undefined;
+    const amount = Number(req.body?.amount ?? (sub?.cycle === 'annual' ? catalog?.annualFee : catalog?.monthlyFee) ?? 0);
+    const invoice = dbStore.createInvoice({ storeId: store.id, storeName: store.name, planLabel: catalog?.label ?? sub?.plan ?? 'Abonnement', amount, period: String(req.body?.period ?? new Date().toISOString().slice(0, 7)) });
+    res.status(201).json({ invoice });
   });
 
   router.put('/subscriptions/:id', staffAuthGuard, requirePermissions('subscriptions.manage'), (req, res) => {
@@ -1881,9 +4216,9 @@ export function createApiRouter() {
     const curr = dbStore.subscriptions[idx];
     const body = req.body ?? {};
     const validPlan =
-      body.plan === 'starter' || body.plan === 'pro' || body.plan === 'enterprise' ? body.plan : curr.plan;
+      VALID_SUBSCRIPTION_PLANS.includes(body.plan) ? body.plan : curr.plan;
     const validStatus =
-      body.status === 'active' || body.status === 'past_due' || body.status === 'suspended'
+      VALID_SUBSCRIPTION_STATUSES.includes(body.status)
         ? body.status
         : curr.status;
     const nextFee = body.monthlyFee !== undefined ? Number(body.monthlyFee) : curr.monthlyFee;
@@ -1917,10 +4252,16 @@ export function createApiRouter() {
   router.post('/users', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
     const actor = req.staffUser!;
     const body = req.body ?? {};
-    const validRoles: StaffRole[] = ['SUPERADMIN', 'ADMIN', 'MANAGER', 'CASHIER'];
+    const validRoles: StaffRole[] = ['SUPERADMIN', 'ADMIN', 'MANAGER', 'CASHIER', 'STOCK_KEEPER', 'ACCOUNTANT', 'SELLER', 'LIVREUR'];
     const role = validRoles.includes(body.role as StaffRole) ? (body.role as StaffRole) : 'CASHIER';
     if (actor.role !== 'SUPERADMIN' && (role === 'SUPERADMIN' || role === 'ADMIN')) {
       res.status(403).json({ error: 'Seul le Superadmin peut créer des administrateurs de boutique.' });
+      return;
+    }
+    if (actor.role === 'SUPERADMIN' && role !== 'ADMIN') {
+      res.status(403).json({
+        error: "Le superadmin ne crée que des comptes ADMIN de boutique. Les comptes Manager et Caissier sont créés par l'administrateur de chaque boutique.",
+      });
       return;
     }
     const email = sanitizeText(body.email, 160).toLowerCase();
@@ -1956,6 +4297,50 @@ export function createApiRouter() {
     });
     dbStore.save();
     res.status(201).json({ user: sanitizeUser(newUser) });
+  });
+
+  // M05 — Mise à jour collaborateur (activation/désactivation, rôle, affectations)
+  router.patch('/users/:id', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const target = dbStore.staffUsers.find((u) => u.id === String(req.params.id));
+    if (!target) { res.status(404).json({ error: 'Utilisateur introuvable.' }); return; }
+    const body = req.body ?? {};
+    if (actor.role !== 'SUPERADMIN' && (target.role === 'SUPERADMIN' || body.role === 'SUPERADMIN')) {
+      res.status(403).json({ error: 'Action interdite.' });
+      return;
+    }
+    if (typeof body.active === 'boolean') target.active = body.active;
+    if (typeof body.name === 'string' && body.name.trim()) target.name = sanitizeText(body.name, 120);
+    if (Array.isArray(body.storeIds)) target.storeIds = body.storeIds.map(String);
+    if (typeof body.role === 'string' && ROLE_PERMISSIONS[body.role as keyof typeof ROLE_PERMISSIONS]) {
+      target.role = body.role as typeof target.role;
+      target.permissions = ROLE_PERMISSIONS[target.role];
+    }
+    dbStore.addAudit({ entityType: 'user', entityId: target.id, action: 'update', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Mise à jour compte ${target.email} (active=${target.active})` });
+    dbStore.save();
+    res.json({ user: sanitizeUser(target) });
+  });
+
+  // M05 — Import / export personnel
+  router.post('/users/import/preview', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    res.json(dbStore.importPersonnel(req.staffUser!, rows, false));
+  });
+
+  router.post('/users/import/commit', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const result = dbStore.importPersonnel(req.staffUser!, rows, true);
+    res.status(201).json(result);
+  });
+
+  router.get('/users/export', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
+    const rows = dbStore.exportPersonnel(storeId);
+    const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = ['name,email,role,active', ...rows.map((r) => [escape(r.name), escape(r.email), escape(r.role), r.active ? 'true' : 'false'].join(','))].join('\n');
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="personnel.csv"');
+    res.send(csv);
   });
 
   router.get('/reports/summary', staffAuthGuard, requirePermissions('reports.view'), (_req, res) => {

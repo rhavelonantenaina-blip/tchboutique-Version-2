@@ -44,3 +44,23 @@ Voir `docs/STAFF-ADMINISTRATION.md` pour :
 - Routes API de gestion des utilisateurs
 - Permissions et validation
 - Checklist de déploiement production
+
+## Moteur catalogue universel (enrichissements récents)
+
+Le socle métier du catalogue a été étendu (backend-first, avec tests) :
+
+- **8 types de produits** : `physical`, `variant`, `digital`, `service`, `bundle`,
+  `on_demand`, `subscription`, `rental` (voir `shared/types.ts`).
+- **Machine à états produit** : `DRAFT → READY → PUBLISHED (active) → ARCHIVED`.
+  Le booléen `published` est désormais **dérivé** du statut (`setProductStatus`).
+  La publication exige complétude (description, canaux) et prix > 0.
+- **Invariants serveur** : unicité de `reference` / `sku` / `barcode` (produits et
+  variantes), catégorie active obligatoire, génération de code-barres sans collision.
+- **Nouvelles entités** : `ProductMedia`, `SupplierProduct`, `InventoryLocation`,
+  `StockLot` (séries/IMEI/lots), `ProductPriceHistory`, `ProductPublication`.
+- **Historique de prix** : `updateProductPrice` enregistre avant/après + audit.
+- **Transfert de stock corrigé** : `recordStockMovement` (type `transfer`) exige une
+  boutique de destination distincte et autorisée, crée **deux mouvements liés**
+  (`transferGroupId`) et met à jour source + destination atomiquement.
+
+Tests : `tests/catalog-engine.test.ts`, `tests/stock-transfer.test.ts`.

@@ -25,6 +25,9 @@ export async function createNestApplication(options: NestApplicationOptions = {}
   const application = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const expressApplication = application.getHttpAdapter().getInstance() as Express;
   expressApplication.disable('x-powered-by');
+  // Messaging attachments (photos/files/videos) are uploaded as base64 JSON and
+  // need a larger body limit than the default API payloads.
+  expressApplication.use('/api/v1/messaging/upload', express.json({ limit: '30mb' }));
   expressApplication.use('/api/v1', securityHeaders, explicitCors, express.json({
     limit: '2mb',
     verify: (req: express.Request, _res, buf: Buffer) => {

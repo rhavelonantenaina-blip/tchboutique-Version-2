@@ -571,7 +571,8 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${superData.token}`,
+        Cookie: cookieHeader,
+        'X-CSRF-Token': adminBody.csrfToken,
       },
       body: JSON.stringify({
         name: 'Sans Passe',
@@ -583,11 +584,29 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     });
     assert.equal(weakUserRes.status, 400);
 
-    const validUserRes = await fetch(`${baseUrl}/users`, {
+    // The superadmin cannot create non-ADMIN accounts (read-only for manager/cashier).
+    const superCashierRes = await fetch(`${baseUrl}/users`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${superData.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Caissier Superadmin',
+        email: 'cashier.super@techboutique.mg',
+        password: 'VendeurPro2026!',
+        role: 'CASHIER',
+        storeIds: ['store-technova'],
+      }),
+    });
+    assert.equal(superCashierRes.status, 403);
+
+    const validUserRes = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookieHeader,
+        'X-CSRF-Token': adminBody.csrfToken,
       },
       body: JSON.stringify({
         name: 'Vendeur Certifie',
@@ -901,7 +920,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     assert.equal(updatedPromoJson.promotion.endDate, '2026-12-06');
     assert.equal(updatedPromoJson.promotion.active, false);
 
-    // SUPERADMIN can create a platform-wide marketing campaign
+    // SUPERADMIN is read-only on the promotion calendar (store admins manage it)
     const superPromoRes = await fetch(`${baseUrl}/promotions`, {
       method: 'POST',
       headers: {
@@ -920,8 +939,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
         active: true,
       }),
     });
-    assert.equal(superPromoRes.status, 201);
-    const superPromoJson = (await superPromoRes.json()) as { promotion: { id: string } };
+    assert.equal(superPromoRes.status, 400);
 
     // Clean up created promos
     const delAdminPromo = await fetch(`${baseUrl}/promotions/${createdPromoJson.promotion.id}`, {
@@ -930,11 +948,12 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     });
     assert.equal(delAdminPromo.status, 200);
 
-    const delSuperPromo = await fetch(`${baseUrl}/promotions/${superPromoJson.promotion.id}`, {
+    // The superadmin cannot delete a store promotion either (read-only calendar).
+    const delSuperDenied = await fetch(`${baseUrl}/promotions/${createdPromoJson.promotion.id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${superData.token}` },
     });
-    assert.equal(delSuperPromo.status, 200);
+    assert.ok(delSuperDenied.status === 403 || delSuperDenied.status === 404);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -996,7 +1015,18 @@ test('ACID SQLite persistence stores and reloads real data across restarts', () 
       active: superStaff.active,
     };
 
-    const promoCreate = store1.createPromoCampaign(superStaffActor, {
+    const adminStaff = store1.staffUsers.find((u) => u.role === 'ADMIN' && u.storeIds.includes('store-technova'))!;
+    const adminActor = {
+      id: adminStaff.id,
+      name: adminStaff.name,
+      email: adminStaff.email,
+      role: adminStaff.role,
+      storeIds: adminStaff.storeIds,
+      permissions: adminStaff.permissions,
+      active: adminStaff.active,
+    };
+
+    const promoCreate = store1.createPromoCampaign(adminActor, {
       title: 'Flash Persiste SQLite',
       kind: 'flash_sale',
       promoCode: 'SQLFLASH',
@@ -1009,6 +1039,16 @@ test('ACID SQLite persistence stores and reloads real data across restarts', () 
       active: true,
     });
     assert.equal(promoCreate.ok, true);
+
+    // The superadmin has read-only access to the promotion calendar.
+    const superPromoDenied = store1.createPromoCampaign(superStaffActor, {
+      title: 'Interdit Superadmin',
+      kind: 'campaign',
+      storeIds: ['store-technova'],
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+    });
+    assert.equal(superPromoDenied.ok, false);
 
     const upd = store1.updateOrderStatus(superStaffActor, 'ord-seed-1000', 'preparing');
     assert.equal(upd.ok, true);

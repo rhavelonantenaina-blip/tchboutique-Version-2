@@ -1,8 +1,15 @@
 import type {
   AttributeDefinition,
+  Approval,
+  ApprovalEligibility,
+  ApprovalRequest,
+  ApprovalRule,
+  B2bPriceResolution,
+  B2BRole,
   Category,
   ClientAccount,
   Customer,
+  CustomerPriceAgreement,
   DeliveryMethod,
   DeliveryVehicle,
   EnrichedProduct,
@@ -29,11 +36,136 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     'users.manage',
     'reports.view',
     'settings.edit',
+    'categories.manage',
+    'categories.read',
+    'categories.create',
+    'categories.update',
+    'categories.reorder',
+    'categories.move',
+    'categories.manage_attributes',
+    'categories.manage_filters',
+    'categories.manage_channels',
+    'categories.manage_seo',
+    'categories.activate',
+    'categories.deactivate',
+    'categories.archive',
+    'categories.restore',
+    'categories.delete',
+    'categories.audit.read',
+    'categories.import',
+    'categories.export',
+    'attribute.read',
+    'attribute.create',
+    'attribute.update',
+    'attribute.manage_values',
+    'attribute.manage_groups',
+    'attribute.manage_units',
+    'attribute.manage_category_links',
+    'attribute.activate',
+    'attribute.deactivate',
+    'attribute.archive',
+    'attribute.restore',
+    'attribute.delete',
+    'attribute.import',
+    'attribute.export',
+    'attribute.audit.read',
+    'catalog.brand.read',
+    'catalog.brand.create',
+    'catalog.brand.update',
+    'catalog.brand.status',
+    'catalog.brand.manage_media',
+    'catalog.brand.manage_categories',
+    'catalog.brand.manage_visibility',
+    'catalog.brand.audit',
+    'catalog.range.read',
+    'catalog.range.create',
+    'catalog.range.update',
+    'catalog.range.status',
+    'catalog.range.manage_media',
+    'catalog.range.manage_categories',
+    'catalog.range.manage_visibility',
+    'catalog.range.audit',
+    'catalog.settings.read',
+    'catalog.settings.update',
+    'catalog.settings.products',
+    'catalog.settings.categories',
+    'catalog.settings.pricing',
+    'catalog.settings.stock',
+    'catalog.settings.media',
+    'catalog.settings.seo',
+    'catalog.settings.channels',
+    'catalog.settings.import',
+    'catalog.settings.workflow',
+    'catalog.settings.security',
+    'catalog.settings.audit',
+    'exploitant.read',
+    'exploitant.create',
+    'exploitant.update',
+    'exploitant.verify',
+    'exploitant.archive',
+    'exploitant.document.read',
+    'exploitant.document.write',
+    'exploitant.audit.read',
+    'membership.read',
+    'membership.create',
+    'membership.update',
+    'membership.revoke',
+    'media.manage',
+    'payment.verify',
+    'payment.approve',
+    'payment.owner.approve',
+    'delivery.view',
+    'delivery.update',
   ],
   ADMIN: [
     'catalog.view',
     'catalog.edit',
     'categories.manage',
+    'categories.read',
+    'categories.create',
+    'categories.update',
+    'categories.reorder',
+    'categories.move',
+    'categories.manage_attributes',
+    'categories.manage_filters',
+    'categories.manage_channels',
+    'categories.manage_seo',
+    'categories.activate',
+    'categories.deactivate',
+    'categories.archive',
+    'categories.restore',
+    'categories.delete',
+    'categories.audit.read',
+    'categories.export',
+    'attribute.read',
+    'attribute.create',
+    'attribute.update',
+    'attribute.manage_values',
+    'attribute.manage_groups',
+    'attribute.manage_units',
+    'attribute.manage_category_links',
+    'attribute.activate',
+    'attribute.deactivate',
+    'attribute.archive',
+    'attribute.restore',
+    'attribute.delete',
+    'attribute.import',
+    'attribute.export',
+    'attribute.audit.read',
+    'catalog.brand.read',
+    'catalog.brand.create',
+    'catalog.brand.update',
+    'catalog.brand.status',
+    'catalog.brand.manage_media',
+    'catalog.brand.manage_categories',
+    'catalog.brand.manage_visibility',
+    'catalog.range.read',
+    'catalog.range.create',
+    'catalog.range.update',
+    'catalog.range.status',
+    'catalog.range.manage_media',
+    'catalog.range.manage_categories',
+    'catalog.range.manage_visibility',
     'stock.view',
     'stock.edit',
     'pos.sell',
@@ -43,12 +175,38 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     'customers.edit',
     'reports.view',
     'settings.edit',
+    'catalog.settings.read',
+    'catalog.settings.update',
+    'catalog.settings.products',
+    'catalog.settings.categories',
+    'catalog.settings.pricing',
+    'catalog.settings.stock',
+    'catalog.settings.media',
+    'catalog.settings.seo',
+    'catalog.settings.channels',
+    'catalog.settings.import',
+    'catalog.settings.workflow',
     'users.manage',
+    'exploitant.read',
+    'membership.read',
+    'media.manage',
+    'payment.verify',
+    'payment.approve',
+    'payment.owner.approve',
+    'delivery.view',
+    'delivery.update',
   ],
   MANAGER: [
     'catalog.view',
     'catalog.edit',
     'categories.manage',
+    'categories.read',
+    'categories.update',
+    'categories.reorder',
+    'categories.manage_attributes',
+    'categories.manage_filters',
+    'categories.manage_channels',
+    'categories.manage_seo',
     'stock.view',
     'stock.edit',
     'pos.sell',
@@ -62,9 +220,102 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     'catalog.view',
     'stock.view',
     'pos.sell',
+    'payment.verify',
     'orders.view',
     'customers.view',
     'customers.edit',
+  ],
+  LIVREUR: [
+    'delivery.view',
+    'delivery.update',
+    'orders.view',
+  ],
+  STOCK_KEEPER: [
+    'catalog.view',
+    'catalog.edit',
+    'categories.manage',
+    'categories.read',
+    'stock.view',
+    'stock.edit',
+    'product.read',
+    'product.update',
+    'product.variant.read',
+    'product.variant.create',
+    'product.variant.update',
+    'product.variant.disable',
+    'product.inventory.read',
+    'product.inventory.adjust',
+    'product.inventory.transfer',
+    'product.identifier.read',
+    'product.identifier.create',
+    'product.identifier.update',
+    'product.serial.read',
+    'product.serial.create',
+    'product.serial.update',
+    'product.batch.read',
+    'product.batch.create',
+    'product.batch.update',
+    'product.supplier.read',
+    'product.warranty.read',
+    'product.logistics.read',
+    'product.channel.read',
+    'product.audit.read',
+  ],
+  ACCOUNTANT: [
+    'catalog.view',
+    'stock.view',
+    'reports.view',
+    'product.read',
+    'product.price.read',
+    'product.supplier.read',
+    'product.audit.read',
+  ],
+  SUPPORT: [
+    'catalog.view',
+    'customers.view',
+    'orders.view',
+    'product.read',
+    'product.warranty.read',
+    'product.audit.read',
+  ],
+  SELLER: [
+    'catalog.view',
+    'catalog.edit',
+    'product.read',
+    'product.create',
+    'product.update',
+    'product.duplicate',
+    'product.media.read',
+    'product.media.create',
+    'product.media.update',
+    'product.media.delete',
+    'product.attribute.read',
+    'product.attribute.update',
+    'product.price.read',
+    'product.price.update',
+    'product.variant.read',
+    'product.variant.create',
+    'product.variant.update',
+    'product.variant.disable',
+    'product.inventory.read',
+    'product.inventory.adjust',
+    'product.identifier.read',
+    'product.identifier.create',
+    'product.identifier.update',
+    'product.serial.read',
+    'product.serial.create',
+    'product.serial.update',
+    'product.batch.read',
+    'product.batch.create',
+    'product.batch.update',
+    'product.supplier.read',
+    'product.warranty.read',
+    'product.warranty.manage',
+    'product.logistics.read',
+    'product.channel.read',
+    'product.marketplace.read',
+    'product.marketplace.submit',
+    'product.audit.read',
   ],
 };
 
@@ -205,6 +456,43 @@ export function canAccessStore(user: Pick<PublicStaffUser, 'role' | 'storeIds'> 
   if (!user) return false;
   if (user.role === 'SUPERADMIN') return true;
   return user.storeIds.includes(storeId);
+}
+
+/**
+ * Contrôle d'isolation produit (SECURITY-WORKFLOW-PRODUCT §6).
+ * Toute requête produit doit être filtrée par tenantId + shopId.
+ * Pour un vendeur marketplace, sellerId doit aussi correspondre.
+ *
+ * Règle :
+ *   requestedProduct.tenantId == currentTenantId
+ *   AND requestedProduct.shopId == currentShopId
+ *   (ET, si vendeur non-admin : requestedProduct.sellerId == currentSellerId)
+ */
+export function canAccessProduct(params: {
+  user: Pick<PublicStaffUser, 'role' | 'storeIds' | 'sellerId'> | null | undefined;
+  productTenantId: string;
+  productShopId: string;
+  productSellerId?: string | null;
+  currentTenantId: string;
+  currentShopId: string;
+  currentSellerId?: string | null;
+}): boolean {
+  const { user, productTenantId, productShopId, productSellerId, currentTenantId, currentShopId, currentSellerId } = params;
+
+  if (!user) return false;
+  if (user.role === 'SUPERADMIN') return true;
+
+  // Isolation tenant + boutique obligatoire
+  if (productTenantId !== currentTenantId) return false;
+  if (productShopId !== currentShopId) return false;
+
+  // Si le produit appartient à un vendeur spécifique et l'acteur n'est pas admin/modo,
+  // le sellerId doit correspondre.
+  if (productSellerId && user.role !== 'ADMIN' && user.role !== 'MANAGER') {
+    if (!currentSellerId || currentSellerId !== productSellerId) return false;
+  }
+
+  return true;
 }
 
 export function sanitizeUser(user: StaffUser): PublicStaffUser {
@@ -841,4 +1129,962 @@ export function getPromoCampaignStatus(
   if (promo.endDate < referenceDate) return 'ended';
   if (promo.startDate > referenceDate) return 'scheduled';
   return 'active';
+}
+
+// ============================================================================
+// Product completeness validation (CDC-PRODUCT — Step 15)
+// ============================================================================
+
+export interface CompletenessIssue {
+  level: 'error' | 'warning' | 'info';
+  message: string;
+  step?: number;
+  field?: string;
+}
+
+export interface ProductCompletenessResult {
+  canPublish: boolean;
+  issues: CompletenessIssue[];
+  errorsCount: number;
+  warningsCount: number;
+  infosCount: number;
+  stepsCompleted: number[];
+  stepsMissing: number[];
+}
+
+export function validateProductCompleteness(
+  product: Pick<Product, 'type' | 'name' | 'reference' | 'categoryId' | 'price' | 'sku' | 'status' | 'published' | 'images' | 'attributes' | 'channels' | 'manageStock' | 'costPrice' | 'promoPrice' | 'promoStartAt' | 'promoEndAt' | 'description' | 'shortDescription' | 'slug' | 'seoTitle' | 'seoDescription' | 'metaKeywords' | 'condition' | 'marketplaceVisible' | 'marketplaceOwner' | 'marketplaceCommissionRate' | 'marketplaceSellerId' | 'moderationStatus' | 'weight'>,
+  category?: Pick<Category, 'id' | 'status' | 'attributes'>,
+  variants?: Pick<ProductVariant, 'id' | 'sku' | 'barcode' | 'price' | 'status' | 'attributes' | 'size'>[],
+): ProductCompletenessResult {
+  const issues: CompletenessIssue[] = [];
+  const stepsCompleted = new Set<number>();
+  const stepsMissing = new Set<number>();
+
+  const addIssue = (level: 'error' | 'warning' | 'info', message: string, step?: number, field?: string) => {
+    issues.push({ level, message, step, field });
+    if (step !== undefined) {
+      if (level === 'error') stepsMissing.add(step);
+      else stepsCompleted.add(step);
+    }
+  };
+
+  // Step 0: Type (always required, default physical)
+  if (!product.type) {
+    addIssue('error', 'Veuillez sélectionner un type de produit.', 0, 'type');
+  } else {
+    stepsCompleted.add(0);
+  }
+
+  // Step 1: Informations générales
+  if (!product.name?.trim()) {
+    addIssue('error', 'Le nom du produit est obligatoire.', 1, 'name');
+  }
+  if (!product.reference?.trim()) {
+    addIssue('error', 'La référence interne est obligatoire.', 1, 'reference');
+  }
+  if (!product.categoryId) {
+    addIssue('error', 'La catégorie est obligatoire.', 1, 'categoryId');
+  } else if (category && category.status !== 'active') {
+    addIssue('error', 'La catégorie sélectionnée n’est plus active.', 1, 'categoryId');
+  }
+  if (product.name?.trim() && (product.name.length < 2 || product.name.length > 150)) {
+    addIssue('warning', 'Le nom du produit est trop court ou trop long (recommandé : 2 à 150 caractères).', 1, 'name');
+  }
+  if (product.shortDescription && product.shortDescription.length > 300) {
+    addIssue('warning', 'La description courte est trop longue (recommandé : 300 caractères max).', 1, 'shortDescription');
+  }
+  if (stepsCompleted.size > 0 && issues.filter((i) => i.step === 1).every((i) => i.level !== 'error')) {
+    stepsCompleted.add(1);
+  }
+
+  // Step 2: Médias (warning si aucune image)
+  if (!product.images || product.images.length === 0) {
+    addIssue('warning', 'Aucune image n’a été ajoutée. Ajoutez au moins une image principale.', 2, 'images');
+  } else {
+    stepsCompleted.add(2);
+  }
+
+  // Step 3: Caractéristiques
+  const requiredAttrs = category?.attributes?.filter((a) => a.required) ?? [];
+  const missingAttrs = requiredAttrs.filter((a) => !product.attributes?.[a.key]?.trim());
+  if (missingAttrs.length > 0) {
+    addIssue(
+      'error',
+      `Attributs obligatoires manquants : ${missingAttrs.map((a) => a.label).join(', ')}.`,
+      3,
+      'attributes',
+    );
+  } else if (requiredAttrs.length > 0) {
+    stepsCompleted.add(3);
+  } else {
+    stepsCompleted.add(3); // pas d'attributs requis = OK
+  }
+
+  // Step 4: Prix et fiscalité
+  if (product.price === undefined || product.price === null || product.price < 0) {
+    addIssue('error', 'Le prix de vente est obligatoire pour un produit publiable.', 4, 'price');
+  }
+  if (product.promoPrice !== undefined && product.promoPrice !== null && product.price !== undefined && product.promoPrice > product.price) {
+    addIssue('warning', 'Le prix promotionnel est supérieur au prix de vente standard.', 4, 'promoPrice');
+  }
+  if (product.promoStartAt && product.promoEndAt) {
+    const start = new Date(product.promoStartAt);
+    const end = new Date(product.promoEndAt);
+    if (end < start) {
+      addIssue('error', 'La date de fin de promotion est antérieure à la date de début.', 4, 'promoEndAt');
+    }
+  }
+  if (product.costPrice !== undefined && product.costPrice > 0 && product.price !== undefined && product.price > 0) {
+    const margin = ((product.price - product.costPrice) / product.costPrice) * 100;
+    if (margin < 0) {
+      addIssue('warning', `Marge négative détectée (${margin.toFixed(1)}%). Vérifiez vos prix.`, 4, 'costPrice');
+    }
+  }
+  if (product.price !== undefined && product.price > 0) {
+    stepsCompleted.add(4);
+  }
+
+  // Step 5: Variantes
+  if (product.type === 'variant' || (variants && variants.length > 1)) {
+    const activeVariants = (variants ?? []).filter((v) => v.status === 'active');
+    if (activeVariants.length === 0) {
+      addIssue('error', 'Au moins une variante active est requise pour un produit avec variantes.', 5, 'variants');
+    } else {
+      const incompleteVariants = activeVariants.filter((v) => !v.sku?.trim() || v.price === undefined || v.price < 0);
+      if (incompleteVariants.length > 0) {
+        addIssue('error', `${incompleteVariants.length} variante(s) active(s) incomplète(s) (SKU ou prix manquant).`, 5, 'variants');
+      } else {
+        stepsCompleted.add(5);
+      }
+    }
+  } else {
+    stepsCompleted.add(5); // pas de variantes = OK
+  }
+
+  // Step 6: Stock
+  if (product.manageStock) {
+    stepsCompleted.add(6);
+  } else {
+    stepsCompleted.add(6); // pas de gestion stock = OK
+  }
+
+  // Step 7: Traçabilité (optionnel)
+  stepsCompleted.add(7);
+
+  // Step 8: Fournisseur (optionnel)
+  stepsCompleted.add(8);
+
+  // Step 9: Garantie (optionnel)
+  stepsCompleted.add(9);
+
+  // Step 10: Logistique (conditionnel)
+  if (product.type === 'physical' || product.type === 'variant' || product.type === 'bundle' || product.type === 'rental' || product.type === 'on_demand') {
+    if (product.weight !== undefined && product.weight > 0) {
+      stepsCompleted.add(10);
+    } else {
+      addIssue('info', 'Poids non renseigné. La livraison peut nécessiter un poids pour le calcul des frais.', 10, 'weight');
+      stepsCompleted.add(10);
+    }
+  } else {
+    stepsCompleted.add(10); // non applicable
+  }
+
+  // Step 11: Paramètres spécifiques (conditionnel)
+  stepsCompleted.add(11);
+
+  // Step 12: Boutique en ligne
+  if (product.slug && !/^[a-z0-9-]+$/.test(product.slug)) {
+    addIssue('warning', 'Le slug boutique en ligne contient des caractères non autorisés (lettres minuscules, chiffres, tirets).', 12, 'slug');
+  }
+  if (product.seoTitle && product.seoTitle.length > 60) {
+    addIssue('warning', 'Le méta-titre SEO est trop long (recommandé : 60 caractères max).', 12, 'seoTitle');
+  }
+  if (product.seoDescription && product.seoDescription.length > 160) {
+    addIssue('warning', 'La méta-description SEO est trop longue (recommandé : 160 caractères max).', 12, 'seoDescription');
+  }
+  stepsCompleted.add(12);
+
+  // Step 13: Marketplace
+  if (product.marketplaceVisible) {
+    if (product.marketplaceOwner === 'SELLER' && !product.marketplaceSellerId) {
+      addIssue('warning', 'Le produit est visible sur la marketplace mais le vendeur n’est pas renseigné.', 13, 'marketplaceSellerId');
+    }
+    if (product.marketplaceCommissionRate !== undefined && (product.marketplaceCommissionRate < 0 || product.marketplaceCommissionRate > 100)) {
+      addIssue('warning', 'Le taux de commission marketplace est invalide (0-100%).', 13, 'marketplaceCommissionRate');
+    }
+  }
+  stepsCompleted.add(13);
+
+  // Step 14: Canaux
+  if (!product.channels || product.channels.length === 0) {
+    addIssue('warning', 'Aucun canal de vente sélectionné.', 14, 'channels');
+  } else {
+    stepsCompleted.add(14);
+  }
+
+  // Step 15: Résumé / publication — check overall completeness
+  const hasErrors = issues.some((i) => i.level === 'error');
+  const hasWarnings = issues.some((i) => i.level === 'warning');
+
+  // Determine if product can be published
+  // Minimal requirements: type, name, reference, categoryId, price > 0, status compatible
+  const canPublish =
+    !!product.type &&
+    !!product.name?.trim() &&
+    !!product.reference?.trim() &&
+    !!product.categoryId &&
+    category?.status === 'active' &&
+    product.price !== undefined &&
+    product.price > 0 &&
+    !hasErrors;
+
+  // Step 15: add to completed or missing based on canPublish
+  if (canPublish) {
+    stepsCompleted.add(15);
+  } else {
+    stepsMissing.add(15);
+  }
+
+  // Filter out info-level from errors count
+  const errorsCount = issues.filter((i) => i.level === 'error').length;
+  const warningsCount = issues.filter((i) => i.level === 'warning').length;
+  const infosCount = issues.filter((i) => i.level === 'info').length;
+
+  return {
+    canPublish,
+    issues,
+    errorsCount,
+    warningsCount,
+    infosCount,
+    stepsCompleted: Array.from(stepsCompleted).sort((a, b) => a - b),
+    stepsMissing: Array.from(stepsMissing).sort((a, b) => a - b),
+  };
+}
+
+// ============================================================================
+// Variant generation helper (CDC-PRODUCT — Step 5)
+// ============================================================================
+
+export interface VariantAxis {
+  key: string;
+  label: string;
+  values: string[];
+}
+
+export interface GeneratedVariant {
+  sku: string;
+  barcode?: string;
+  name: string;
+  color: string;
+  size?: string;
+  storage?: string;
+  ram?: string;
+  price: number;
+  attributes: Record<string, string>;
+}
+
+/**
+ * Generates all combinations of variant axes.
+ * Example: color=[rouge, bleu], size=[S, M] => 4 variants
+ */
+export function generateVariantCombinations(
+  axes: VariantAxis[],
+  baseSku: string,
+  basePrice: number,
+): GeneratedVariant[] {
+  if (axes.length === 0) {
+    return [
+      {
+        sku: `${baseSku}-V1`,
+        name: 'Standard',
+        color: 'Standard',
+        price: basePrice,
+        attributes: {},
+      },
+    ];
+  }
+
+  const combinations: GeneratedVariant[] = [];
+
+  function cartesianProduct(index: number, current: string[], currentAttrs: Record<string, string>) {
+    if (index === axes.length) {
+      const parts = current.map((v, i) => `${axes[i].key}:${v}`);
+      const skuSuffix = parts.map((p) => p.split(':')[1].substring(0, 3).toUpperCase()).join('');
+      const variantSku = `${baseSku}-${skuSuffix}`;
+      const color = axes.find((a) => a.key === 'color')?.values[current.indexOf(current[current.length - 1])] ?? 'Standard';
+      const size = axes.find((a) => a.key === 'size')?.values[current.indexOf(current[current.length - 1])] ?? undefined;
+      const storage = axes.find((a) => a.key === 'storage')?.values[current.indexOf(current[current.length - 1])] ?? undefined;
+      const ram = axes.find((a) => a.key === 'ram')?.values[current.indexOf(current[current.length - 1])] ?? undefined;
+
+      combinations.push({
+        sku: variantSku,
+        name: parts.join(' · '),
+        color,
+        size,
+        storage,
+        ram,
+        price: basePrice,
+        attributes: { ...currentAttrs },
+      });
+      return;
+    }
+
+    for (const val of axes[index].values) {
+      current.push(val);
+      currentAttrs[axes[index].key] = val;
+      cartesianProduct(index + 1, current, currentAttrs);
+      current.pop();
+    }
+  }
+
+  cartesianProduct(0, [], {});
+  return combinations;
+}
+
+/**
+ * Generates a unique SKU from a base SKU and variant index/attributes.
+ */
+export function generateVariantSku(baseSku: string, variantAttributes: Record<string, string>): string {
+  const parts = Object.entries(variantAttributes)
+    .map(([k, v]) => `${k}:${v}`.substring(0, 3).toUpperCase())
+    .join('');
+  return `${baseSku}-${parts || 'V1'}`;
+}
+
+// ============================================================================
+// Workflow Produit — validation des transitions de statut (§10-17)
+// ============================================================================
+
+const ALLOWED_PRODUCT_TRANSITIONS: Record<string, string[]> = {
+  draft: ['active', 'pending_approval', 'archived'],
+  ready: ['active', 'pending_approval', 'archived'],
+  active: ['published', 'pending_approval', 'inactive', 'archived'],
+  inactive: ['active', 'archived'],
+  pending_approval: ['published', 'active', 'suspended'],
+  published: ['active', 'suspended', 'archived'],
+  suspended: ['active', 'published', 'archived'],
+  archived: ['active'],
+};
+
+export function validateProductTransition(params: {
+  fromStatus: string;
+  toStatus: string;
+  actorRole: string;
+  actorId: string;
+}): { ok: true } | { ok: false; reason: string } {
+  const { fromStatus, toStatus, actorRole } = params;
+
+  if (fromStatus === toStatus) {
+    return { ok: false, reason: `Le produit est déjà dans le statut ${toStatus}.` };
+  }
+
+  const allowed = ALLOWED_PRODUCT_TRANSITIONS[fromStatus];
+  if (!allowed || !allowed.includes(toStatus)) {
+    return { ok: false, reason: `Transition interdite : ${fromStatus} → ${toStatus}.` };
+  }
+
+  if (toStatus === 'published' && actorRole === 'SELLER') {
+    return {
+      ok: false,
+      reason: 'Un vendeur marketplace ne peut pas publier directement.',
+    };
+  }
+
+  if (toStatus === 'archived' && actorRole === 'SELLER') {
+    return {
+      ok: false,
+      reason: 'Un vendeur ne peut pas archiver un produit.',
+    };
+  }
+
+  return { ok: true };
+}
+
+// ============================================================================
+// Workflow Marketplace (§18-19)
+// ============================================================================
+
+export type MarketplaceStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'CHANGES_REQUIRED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'PUBLISHED'
+  | 'SUSPENDED'
+  | 'ARCHIVED';
+
+const ALLOWED_MARKETPLACE_TRANSITIONS: Record<MarketplaceStatus, MarketplaceStatus[]> = {
+  DRAFT: ['SUBMITTED'],
+  SUBMITTED: ['UNDER_REVIEW'],
+  UNDER_REVIEW: ['CHANGES_REQUIRED', 'APPROVED', 'REJECTED'],
+  CHANGES_REQUIRED: ['SUBMITTED'],
+  APPROVED: ['PUBLISHED'],
+  REJECTED: [],
+  PUBLISHED: ['SUSPENDED', 'ARCHIVED'],
+  SUSPENDED: ['PUBLISHED', 'ARCHIVED'],
+  ARCHIVED: [],
+};
+
+export function validateMarketplaceTransition(params: {
+  fromStatus: MarketplaceStatus;
+  toStatus: MarketplaceStatus;
+  actorRole: string;
+  actorId: string;
+  productSellerId?: string | null;
+  currentSellerId?: string | null;
+  reason?: string;
+}): { ok: true } | { ok: false; reason: string } {
+  const { fromStatus, toStatus, actorRole, productSellerId, currentSellerId, reason } = params;
+
+  if (fromStatus === toStatus) {
+    return { ok: false, reason: `Le produit est déjà dans le statut ${toStatus}.` };
+  }
+
+  const allowed = ALLOWED_MARKETPLACE_TRANSITIONS[fromStatus];
+  if (!allowed || !allowed.includes(toStatus)) {
+    return { ok: false, reason: `Transition marketplace interdite : ${fromStatus} → ${toStatus}.` };
+  }
+
+  if (toStatus === 'APPROVED' && actorRole === 'SELLER') {
+    return { ok: false, reason: 'Un vendeur ne peut pas approuver son propre produit.' };
+  }
+
+  if (toStatus === 'UNDER_REVIEW' && actorRole === 'SELLER') {
+    return { ok: false, reason: 'Un vendeur ne peut pas passer directement en UNDER_REVIEW.' };
+  }
+
+  if ((toStatus === 'REJECTED' || toStatus === 'CHANGES_REQUIRED') && !reason) {
+    return { ok: false, reason: 'Un motif est obligatoire pour un rejet ou une demande de modification.' };
+  }
+
+  if (productSellerId && currentSellerId && actorRole === 'SELLER') {
+    if (currentSellerId !== productSellerId) {
+      return { ok: false, reason: 'Vous ne pouvez agir que sur vos propres produits.' };
+    }
+  }
+
+  return { ok: true };
+}
+
+// ============================================================================
+// Workflow Prix (§20)
+// ============================================================================
+
+export function validatePriceChange(params: {
+  newPrice: number;
+  minPrice?: number | null;
+  actorRole: string;
+  hasOverrideMinimumPermission: boolean;
+  reason?: string;
+}): { ok: true } | { ok: false; reason: string } {
+  const { newPrice, minPrice, actorRole, hasOverrideMinimumPermission, reason } = params;
+
+  if (minPrice !== undefined && minPrice !== null && newPrice < minPrice) {
+    if (!hasOverrideMinimumPermission) {
+      return {
+        ok: false,
+        reason: `Le prix de vente (${newPrice}) est inférieur au prix minimal autorisé (${minPrice}).`,
+      };
+    }
+    if (!reason) {
+      return { ok: false, reason: 'Un motif est obligatoire pour vendre sous le prix minimal.' };
+    }
+  }
+
+  return { ok: true };
+}
+
+// ============================================================================
+// Workflow Stock (§21)
+// ============================================================================
+
+export function validateStockAdjustment(params: {
+  adjustmentQuantity: number;
+  approvalThreshold: number;
+  actorRole: string;
+  actorId: string;
+  requesterId?: string;
+  reason?: string;
+}): { ok: true } | { ok: false; reason: string } {
+  const { adjustmentQuantity, approvalThreshold, actorRole, actorId, requesterId, reason } = params;
+
+  if (!reason) {
+    return { ok: false, reason: 'Un motif est obligatoire pour tout ajustement de stock.' };
+  }
+
+  const absAdjustment = Math.abs(adjustmentQuantity);
+
+  if (absAdjustment > approvalThreshold) {
+    if (requesterId && actorId === requesterId) {
+      return {
+        ok: false,
+        reason: 'Séparation des responsabilités : un autre validateur doit approuver cet ajustement.',
+      };
+    }
+    if (actorRole === 'SELLER') {
+      return {
+        ok: false,
+        reason: 'Un vendeur ne peut pas valider un ajustement de stock au-dessus du seuil.',
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+// ============================================================================
+// Audit — actions sensibles produit (§8-9)
+// ============================================================================
+
+export type ProductAuditAction =
+  | 'PRODUCT_CREATED'
+  | 'PRODUCT_UPDATED'
+  | 'PRODUCT_TYPE_CHANGED'
+  | 'PRODUCT_CATEGORY_CHANGED'
+  | 'PRODUCT_PRICE_CHANGED'
+  | 'PRODUCT_VARIANT_CREATED'
+  | 'PRODUCT_VARIANT_DISABLED'
+  | 'PRODUCT_STOCK_ADJUSTED'
+  | 'PRODUCT_SERIAL_UPDATED'
+  | 'PRODUCT_SUPPLIER_CHANGED'
+  | 'PRODUCT_WARRANTY_CHANGED'
+  | 'PRODUCT_CHANNEL_CHANGED'
+  | 'PRODUCT_PUBLISHED'
+  | 'PRODUCT_UNPUBLISHED'
+  | 'PRODUCT_SUSPENDED'
+  | 'PRODUCT_ARCHIVED'
+  | 'PRODUCT_RESTORED'
+  | 'MARKETPLACE_SUBMITTED'
+  | 'MARKETPLACE_APPROVED'
+  | 'MARKETPLACE_REJECTED'
+  | 'MARKETPLACE_CHANGES_REQUESTED';
+
+export interface ProductAuditEntry {
+  tenantId: string;
+  shopId: string;
+  userId: string;
+  userRole: string;
+  action: ProductAuditAction;
+  entityType: 'product' | 'variant' | 'stock' | 'price';
+  entityId: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+  reason?: string;
+  origin: 'backend';
+  ip?: string;
+  traceId?: string;
+}
+
+export function buildProductAuditEntry(params: {
+  tenantId: string;
+  shopId: string;
+  userId: string;
+  userRole: string;
+  action: ProductAuditAction;
+  entityType: ProductAuditEntry['entityType'];
+  entityId: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+  reason?: string;
+  ip?: string;
+  traceId?: string;
+}): ProductAuditEntry {
+  const {
+    tenantId,
+    shopId,
+    userId,
+    userRole,
+    action,
+    entityType,
+    entityId,
+    oldValue,
+    newValue,
+    reason,
+    ip,
+    traceId,
+  } = params;
+
+  return {
+    tenantId,
+    shopId,
+    userId,
+    userRole,
+    action,
+    entityType,
+    entityId,
+    ...(oldValue !== undefined ? { oldValue } : {}),
+    ...(newValue !== undefined ? { newValue } : {}),
+    ...(reason ? { reason } : {}),
+    origin: 'backend',
+    ...(ip ? { ip } : {}),
+    ...(traceId ? { traceId } : {}),
+  };
+}
+
+export const SENSITIVE_PRODUCT_ACTIONS: ProductAuditAction[] = [
+  'PRODUCT_PRICE_CHANGED',
+  'PRODUCT_VARIANT_DISABLED',
+  'PRODUCT_STOCK_ADJUSTED',
+  'PRODUCT_SERIAL_UPDATED',
+  'PRODUCT_SUPPLIER_CHANGED',
+  'PRODUCT_PUBLISHED',
+  'PRODUCT_UNPUBLISHED',
+  'PRODUCT_SUSPENDED',
+  'PRODUCT_ARCHIVED',
+  'PRODUCT_RESTORED',
+  'MARKETPLACE_SUBMITTED',
+  'MARKETPLACE_APPROVED',
+  'MARKETPLACE_REJECTED',
+  'MARKETPLACE_CHANGES_REQUESTED',
+];
+
+export function isSensitiveProductAction(action: string): action is ProductAuditAction {
+  return SENSITIVE_PRODUCT_ACTIONS.includes(action as ProductAuditAction);
+}
+
+// ============================================================================
+// Concurrence optimiste — versioning et conflit 409 (§30)
+// ============================================================================
+
+export interface ProductVersionConflict {
+  code: 'PRODUCT_VERSION_CONFLICT';
+  currentVersion: number;
+  providedVersion: number | undefined;
+  message: string;
+}
+
+export function validateProductVersion(params: {
+  currentVersion: number | undefined;
+  providedVersion: number | undefined;
+  requireVersion: boolean;
+}): { ok: true; currentVersion: number } | { ok: false; conflict: ProductVersionConflict } {
+  const { currentVersion, providedVersion, requireVersion } = params;
+
+  if (requireVersion && currentVersion === undefined) {
+    return {
+      ok: false,
+      conflict: {
+        code: 'PRODUCT_VERSION_CONFLICT',
+        currentVersion: 0,
+        providedVersion,
+        message: 'Ce produit ne possède pas de version. Veuillez recharger les données.',
+      },
+    };
+  }
+
+  if (providedVersion !== undefined && currentVersion !== undefined && providedVersion !== currentVersion) {
+    return {
+      ok: false,
+      conflict: {
+        code: 'PRODUCT_VERSION_CONFLICT',
+        currentVersion,
+        providedVersion,
+        message: `Conflit de version : le produit a été modifié (version ${currentVersion}, vous avez la version ${providedVersion}).`,
+      },
+    };
+  }
+
+  return { ok: true, currentVersion: currentVersion ?? 0 };
+}
+
+// ============================================================================
+// Idempotence (§31)
+// ============================================================================
+
+export type IdempotentAction =
+  | 'product.publish'
+  | 'product.unpublish'
+  | 'product.archive'
+  | 'product.restore'
+  | 'product.stock.adjust'
+  | 'marketplace.submit';
+
+export interface IdempotencyCheckResult {
+  isDuplicate: boolean;
+  existingKey?: string;
+}
+
+/**
+ * Vérifie si une clé d'idempotence a déjà été utilisée pour une action donnée.
+ * L'implémentation réelle doit stocker les clés dans le store (Redis/DB).
+ * Cette fonction retourne le résultat de vérification ; l'appelant persiste la clé en cas de succès.
+ */
+export function checkIdempotency(params: {
+  idempotencyKey: string | undefined;
+  action: IdempotentAction;
+  actorId: string;
+  entityId: string;
+}): { ok: true } | { ok: false; reason: string } {
+  if (!params.idempotencyKey) {
+    return { ok: false, reason: 'Clé d\'idempotence requise pour cette action.' };
+  }
+  return { ok: true };
+}
+
+// ============================================================================
+// Codes d'erreur d'autorisation spécifiques (§32)
+// ============================================================================
+
+export type ProductAuthErrorCode =
+  | 'PRODUCT_FORBIDDEN'
+  | 'PRODUCT_SCOPE_FORBIDDEN'
+  | 'PRODUCT_SELLER_SCOPE_FORBIDDEN'
+  | 'PRODUCT_PRICE_PERMISSION_REQUIRED'
+  | 'PRODUCT_STOCK_PERMISSION_REQUIRED'
+  | 'PRODUCT_PUBLICATION_PERMISSION_REQUIRED'
+  | 'PRODUCT_MARKETPLACE_REVIEW_PERMISSION_REQUIRED'
+  | 'PRODUCT_SEPARATION_OF_DUTY_VIOLATION';
+
+export interface ProductAuthError {
+  code: ProductAuthErrorCode;
+  httpStatus: 401 | 403 | 404 | 409;
+  message: string;
+}
+
+export function productAuthError(code: ProductAuthErrorCode, details?: Record<string, unknown>): ProductAuthError {
+  const base: Record<ProductAuthErrorCode, { httpStatus: ProductAuthError['httpStatus']; message: string }> = {
+    PRODUCT_FORBIDDEN: { httpStatus: 403, message: 'Accès interdit à ce produit.' },
+    PRODUCT_SCOPE_FORBIDDEN: { httpStatus: 403, message: 'Ce produit ne appartient pas à votre boutique.' },
+    PRODUCT_SELLER_SCOPE_FORBIDDEN: {
+      httpStatus: 403,
+      message: 'Vous ne pouvez agir que sur vos propres produits.',
+    },
+    PRODUCT_PRICE_PERMISSION_REQUIRED: {
+      httpStatus: 403,
+      message: 'Permission requise pour modifier les prix de ce produit.',
+    },
+    PRODUCT_STOCK_PERMISSION_REQUIRED: {
+      httpStatus: 403,
+      message: 'Permission requise pour ajuster le stock.',
+    },
+    PRODUCT_PUBLICATION_PERMISSION_REQUIRED: {
+      httpStatus: 403,
+      message: 'Permission requise pour publier ce produit.',
+    },
+    PRODUCT_MARKETPLACE_REVIEW_PERMISSION_REQUIRED: {
+      httpStatus: 403,
+      message: 'Permission requise pour réviser un produit marketplace.',
+    },
+    PRODUCT_SEPARATION_OF_DUTY_VIOLATION: {
+      httpStatus: 403,
+      message: 'Séparation des responsabilités : vous ne pouvez pas valider votre propre demande.',
+    },
+  };
+
+  const info = base[code];
+  return {
+    code,
+    httpStatus: info.httpStatus,
+    message: details ? `${info.message} ${JSON.stringify(details)}` : info.message,
+  };
+}
+
+// ============================================================================
+// B2B Pricing — résolution de prix client (§20)
+// ============================================================================
+
+export function resolveCustomerPrice(params: {
+  customerId: string;
+  productId: string;
+  variantId?: string | null;
+  quantity: number;
+  agreements: CustomerPriceAgreement[];
+  product?: Pick<Product, 'id' | 'price' | 'volumeTiers'> | null;
+  defaultCurrency?: string;
+}): B2bPriceResolution {
+  const {
+    customerId,
+    productId,
+    variantId,
+    quantity,
+    agreements,
+    product,
+    defaultCurrency = 'default',
+  } = params;
+
+  const now = new Date().toISOString().slice(0, 10);
+
+  const matchingAgreement = agreements.find((a) => {
+    if (a.customerId !== customerId) return false;
+    if (a.productId !== productId) return false;
+    if (variantId !== undefined && a.variantId !== null && a.variantId !== variantId) return false;
+    if (new Date(a.validFrom) > new Date(now)) return false;
+    if (a.validUntil !== null && new Date(a.validUntil) < new Date(now)) return false;
+    if (quantity < a.minOrderQty) return false;
+    return true;
+  });
+
+  if (matchingAgreement) {
+    const basePrice = matchingAgreement.price;
+    const publicPrice = product?.price ?? basePrice;
+    const discountPercent = publicPrice > 0 ? Math.round(((publicPrice - basePrice) / publicPrice) * 100) : 0;
+    return {
+      unitPrice: basePrice,
+      currency: matchingAgreement.currency,
+      source: 'customer_agreement',
+      agreementId: matchingAgreement.id,
+      discountPercent: discountPercent > 0 ? discountPercent : null,
+      appliedToQuantity: quantity,
+    };
+  }
+
+  if (product?.volumeTiers && product.volumeTiers.length > 0) {
+    const sortedTiers = [...product.volumeTiers].sort((a, b) => b.minQty - a.minQty);
+    const tier = sortedTiers.find((t) => quantity >= t.minQty);
+    if (tier) {
+      const publicPrice = product.price ?? tier.unitPrice;
+      const discountPercent = publicPrice > 0 ? Math.round(((publicPrice - tier.unitPrice) / publicPrice) * 100) : 0;
+      return {
+        unitPrice: tier.unitPrice,
+        currency: defaultCurrency,
+        source: 'volume_tier',
+        agreementId: null,
+        discountPercent: discountPercent > 0 ? discountPercent : null,
+        appliedToQuantity: quantity,
+      };
+    }
+  }
+
+  return {
+    unitPrice: product?.price ?? 0,
+    currency: defaultCurrency,
+    source: 'public',
+    agreementId: null,
+    discountPercent: null,
+    appliedToQuantity: quantity,
+  };
+}
+
+// ============================================================================
+// B2B Approbation — éligibilité et décision (§7, §21)
+// ============================================================================
+
+export function checkApprovalEligibility(params: {
+  entityType: ApprovalRule['entityType'];
+  conditionValue: number;
+  requesterId: string;
+  requesterRole: StaffRole;
+  rules: ApprovalRule[];
+  existingApprovers: Approval[];
+}): ApprovalEligibility {
+  const { entityType, conditionValue, requesterId, requesterRole, rules, existingApprovers } = params;
+
+  const matchingRules = rules.filter(
+    (r) => r.active && r.entityType === entityType && r.conditionValue <= conditionValue
+  );
+
+  if (matchingRules.length === 0) {
+    return {
+      requiresApproval: false,
+      requiredRoles: [],
+      minApprovers: 0,
+      currentApprovers: existingApprovers.map((a) => a.approverId),
+      canRequesterApprove: false,
+      separationOfDutyViolation: false,
+    };
+  }
+
+  const mostRestrictive = matchingRules.reduce((prev, curr) =>
+    curr.minApprovers > prev.minApprovers ? curr : prev
+  );
+
+  const currentApprovers = existingApprovers.map((a) => a.approverId);
+  const hasRequesterApproved = existingApprovers.some(
+    (a) => a.approverId === requesterId && a.decision === 'APPROVED'
+  );
+
+  let canRequesterApprove = false;
+  let separationOfDutyViolation = false;
+
+  if (mostRestrictive.excludesSameUser) {
+    canRequesterApprove = false;
+    if (hasRequesterApproved) {
+      separationOfDutyViolation = true;
+    }
+  } else {
+    canRequesterApprove = mostRestrictive.requiredRoles.includes(requesterRole) && !hasRequesterApproved;
+  }
+
+  return {
+    requiresApproval: true,
+    requiredRoles: mostRestrictive.requiredRoles,
+    minApprovers: mostRestrictive.minApprovers,
+    currentApprovers,
+    canRequesterApprove,
+    separationOfDutyViolation,
+  };
+}
+
+export function processApprovalDecision(params: {
+  request: ApprovalRequest;
+  approverId: string;
+  approverRole: StaffRole;
+  decision: 'APPROVED' | 'REJECTED';
+  comment?: string | null;
+  rules: ApprovalRule[];
+}): { request: ApprovalRequest; isFinal: boolean; reason?: string } {
+  const { request, approverId, approverRole, decision, comment, rules } = params;
+
+  if (request.status !== 'PENDING') {
+    return { request, isFinal: false, reason: `La demande est déjà ${request.status.toLowerCase()}.` };
+  }
+
+  const matchingRules = rules.filter(
+    (r) => r.active && r.entityType === request.entityType && r.requiredRoles.includes(approverRole)
+  );
+
+  if (matchingRules.length === 0) {
+    return { request, isFinal: false, reason: 'Votre rôle n\'est pas autorisé à approuver ce type de demande.' };
+  }
+
+  const rule = matchingRules.reduce((prev, curr) => (curr.minApprovers > prev.minApprovers ? curr : prev));
+  if (rule.excludesSameUser && approverId === request.requestedBy) {
+    return { request, isFinal: false, reason: 'Séparation des responsabilités : vous ne pouvez pas approuver votre propre demande.' };
+  }
+
+  const alreadyApproved = request.approvers.some(
+    (a) => a.approverId === approverId && a.decision === decision
+  );
+  if (alreadyApproved) {
+    return { request, isFinal: false, reason: 'Vous avez déjà enregistré cette décision sur cette demande.' };
+  }
+
+  const newApproval: Approval = {
+    id: `appr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+    requestId: request.id,
+    approverId,
+    approverRole,
+    decision,
+    comment: comment ?? null,
+    decidedAt: new Date().toISOString(),
+  };
+
+  const updatedApprovers = [...request.approvers, newApproval];
+  const approvedCount = updatedApprovers.filter((a) => a.decision === 'APPROVED').length;
+  const rejectedCount = updatedApprovers.filter((a) => a.decision === 'REJECTED').length;
+
+  let newStatus: ApprovalRequest['status'] = 'PENDING';
+  let isFinal = false;
+
+  if (decision === 'REJECTED') {
+    newStatus = 'REJECTED';
+    isFinal = true;
+  } else if (approvedCount >= rule.minApprovers) {
+    newStatus = 'APPROVED';
+    isFinal = true;
+  }
+
+  return {
+    request: {
+      ...request,
+      status: newStatus,
+      approvers: updatedApprovers,
+      ...(isFinal ? { decidedAt: new Date().toISOString() } : {}),
+      ...(isFinal && decision === 'REJECTED' ? { decisionNote: comment } : {}),
+    },
+    isFinal,
+  };
 }

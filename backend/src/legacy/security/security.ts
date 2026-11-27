@@ -10,6 +10,8 @@ export function setSessionSecretProvider(provider: () => string): void {
   secretProvider = provider;
 }
 
+let ephemeralSecret: string | null = null;
+
 function getSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET?.trim();
   if (envSecret && envSecret.length >= 32) {
@@ -17,6 +19,16 @@ function getSessionSecret(): string {
   }
   if (secretProvider) {
     return secretProvider();
+  }
+  // Production : jamais de secret public de repli. Générer un secret éphémère
+  // (32 octets) au démarrage → les jetons sont invalidés au redémarrage, mais
+  // aucun secret connu ne permet de forger une identité.
+  if (process.env.NODE_ENV === 'production') {
+    if (!ephemeralSecret) {
+      ephemeralSecret = crypto.randomBytes(32).toString('hex');
+      console.warn('[security] SESSION_SECRET absent en production : secret éphémère généré (jetons invalidés au redémarrage).');
+    }
+    return ephemeralSecret;
   }
   return FALLBACK_SECRET;
 }
@@ -260,13 +272,18 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
 
 export function explicitCors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
+  const isProd = process.env.NODE_ENV === 'production';
   const allowedOrigins = new Set(
     [
       process.env.APP_URL,
-      'http://127.0.0.1:3000',
-      'http://localhost:3000',
-      'http://127.0.0.1:5173',
-      'http://localhost:5173',
+      ...(isProd
+        ? []
+        : [
+            'http://127.0.0.1:3000',
+            'http://localhost:3000',
+            'http://127.0.0.1:5173',
+            'http://localhost:5173',
+          ]),
     ].filter((v): v is string => Boolean(v)),
   );
 

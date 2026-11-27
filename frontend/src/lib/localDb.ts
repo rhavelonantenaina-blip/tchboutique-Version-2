@@ -71,9 +71,9 @@ export async function syncCatalogWithLocalCache(
     forceRefresh ||
     shouldForceSnapshotSync({
       lastSyncedAt: local?.lastSyncedAt ?? null,
-      productsCount: local?.snapshot?.products.length ?? 0,
-      variantsCount: local?.snapshot?.variants.length ?? 0,
-      categoriesCount: local?.snapshot?.categories.length ?? 0,
+      productsCount: local?.snapshot?.products?.length ?? 0,
+      variantsCount: local?.snapshot?.variants?.length ?? 0,
+      categoriesCount: local?.snapshot?.categories?.length ?? 0,
       localVersion: local?.snapshot?.version ?? null,
     });
 
@@ -84,9 +84,9 @@ export async function syncCatalogWithLocalCache(
         if (
           shouldForceSnapshotSync({
             lastSyncedAt: local.lastSyncedAt,
-            productsCount: local.snapshot?.products.length ?? 0,
-            variantsCount: local.snapshot?.variants.length ?? 0,
-            categoriesCount: local.snapshot?.categories.length ?? 0,
+            productsCount: local.snapshot?.products?.length ?? 0,
+            variantsCount: local.snapshot?.variants?.length ?? 0,
+            categoriesCount: local.snapshot?.categories?.length ?? 0,
             localVersion: local.snapshot?.version ?? null,
             remoteVersion: remote.version,
           })

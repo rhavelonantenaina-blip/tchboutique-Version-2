@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  ShoppingCart,
   Smartphone,
   Store as StoreIcon,
   Trash2,
@@ -36,6 +37,7 @@ interface PosViewProps {
   snapshot: CatalogSnapshot;
   staffUser: PublicStaffUser | null;
   onAuthenticated: (user: PublicStaffUser) => void;
+  onExitToStorefront?: () => void;
   onRefreshSnapshot: () => Promise<void>;
 }
 
@@ -45,10 +47,46 @@ interface PosCartLine {
   quantity: number;
 }
 
+/*──────────────────────────────────────────────────────────────────────────────
+  MetricCard — carte de métrique style Youcare (POS)
+  ─────────────────────────────────────────────────────────────────────────────*/
+interface PosMetricCardProps {
+  title: string;
+  value: string | number;
+  icon: React.ReactNode;
+  trend?: string;
+  trendUp?: boolean;
+  bg: string;
+  border: string;
+  text: string;
+}
+
+function PosMetricCard({ title, value, icon, trend, trendUp, bg, border, text }: PosMetricCardProps) {
+  return (
+    <div className="tb-metric-card tb-metric-card-hover tb-fade-in">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5 tb-metric-icon bg-${border.replace('#', '')}20 text-${text}">
+          {icon}
+        </div>
+        <div className="flex items-end gap-1">
+          <span className="tb-metric-value text-${text}">{value}</span>
+          {trend && (
+            <span className={`tb-metric-trend ${trendUp ? '' : 'down'}`}>
+              {trend}
+            </span>
+          )}
+        </div>
+      </div>
+      <p className="tb-metric-label text-${text}">{title}</p>
+    </div>
+  );
+}
+
 export const PosView: React.FC<PosViewProps> = ({
   snapshot,
   staffUser,
   onAuthenticated,
+  onExitToStorefront,
   onRefreshSnapshot,
 }) => {
   const [sessions, setSessions] = useState<PosSession[]>([]);
@@ -321,8 +359,8 @@ export const PosView: React.FC<PosViewProps> = ({
     .join('');
 
   return (
-    <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-3 py-6 sm:px-6 lg:px-8">
-      <div className="tb-dash-shell mx-auto max-w-[1400px] p-4 sm:p-7 space-y-6">
+    <div className="tb-dash-canvas min-h-screen p-2 sm:p-4 lg:p-6">
+      <div className="tb-dash-shell p-0 space-y-4">
         {/* Top 3-Zone Workspace Bar (Youcare clean slate + royal blue) */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8EDF5] pb-5 dark:border-slate-800">
           <div className="flex items-center gap-3">
@@ -330,11 +368,11 @@ export const PosView: React.FC<PosViewProps> = ({
               <StoreIcon className="h-5 w-5" />
             </span>
             <div>
-              <span className="block font-display text-sm font-bold text-[#0A2540] dark:text-slate-100 whitespace-nowrap">
-                Espace Caisse POS
+              <span className="block font-display text-lg font-bold text-[#0A2540] dark:text-slate-100">
+                Bonjour, {staffUser.name?.split(' ')[0] || 'Utilisateur'}!
               </span>
               <span className="block text-xs text-slate-500 dark:text-slate-400">
-                {staffUser.name} · {staffUser.role}
+                Caisse POS · {staffUser.role}
               </span>
             </div>
           </div>
@@ -368,7 +406,24 @@ export const PosView: React.FC<PosViewProps> = ({
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DBEAFE] font-display text-xs font-bold text-[#2563EB] dark:bg-blue-950/70 dark:text-blue-300">
               {staffInitials || 'CA'}
             </div>
+
+            <button
+              type="button"
+              onClick={onExitToStorefront}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#2563EB] transition-colors hover:border-[#2563EB]/50 hover:bg-[#DBEAFE] dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+            >
+              <StoreIcon className="h-3.5 w-3.5" />
+              Boutiques
+            </button>
           </div>
+        </div>
+
+        {/* Youcare-style Metrics Grid */}
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <PosMetricCard title="Session" value={activeSession ? 'Ouverte' : 'Fermée'} icon={<StoreIcon className="h-5 w-5" />} trend={activeSession ? 'Active' : 'Inactive'} trendUp={!!activeSession} bg="#F0FDF4" border="#D1FAE5" text="#16A34A" />
+          <PosMetricCard title="Articles panier" value={cart.length} icon={<ShoppingBag className="h-5 w-5" />} trend="En attente" trendUp={false} bg="#F3F4F6" border="#E5E7EB" text="#6B7280" />
+          <PosMetricCard title="Commandes récentes" value={recentOrders.length} icon={<ShoppingCart className="h-5 w-5" />} trend="À traiter" trendUp={false} bg="#F5F3FF" border="#DDD6FE" text="#7C3AED" />
+          <PosMetricCard title="Caisse du jour" value="0 Ar" icon={<CreditCard className="h-5 w-5" />} trend="Encaissements" bg="#EFF6FF" border="#DBEAFE" text="#2563EB" />
         </div>
 
         {/* Greeting & Session Controls */}

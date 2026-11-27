@@ -14,13 +14,17 @@ import type {
   Customer,
   DigitalLibraryEntry,
   DownloadLog,
+  InventoryLocation,
   LoyaltyTransaction,
   Order,
   PaymentRecord,
   PosSession,
   PaymentDestination,
   Product,
+  ProductMedia,
   ProductOffer,
+  ProductPriceHistory,
+  ProductPublication,
   ProductQuestion,
   ProductReview,
   ProductVariant,
@@ -29,11 +33,31 @@ import type {
   ReturnRequest,
   StaffSessionRecord,
   StaffUser,
+  StaffMessage,
+  PushSubscription,
+  MessengerConversation,
+  MessengerMessage,
+  MessengerNotification,
+  LifecycleBlock,
+  LifecycleRequest,
+  StockLot,
   StockMovement,
   StockRecord,
   StockReservation,
   Store,
   SubscriptionRecord,
+  SubscriptionOrder,
+  SaaSInvoice,
+  SaaSPayment,
+  CreditNote,
+  Promotion,
+  OutboxEvent,
+  SaaSBillingEventInbox,
+  AccessDelegation,
+  MediaAsset,
+  PaymentRequest,
+  Delivery,
+  SupplierProduct,
   SupportTicket,
 } from '../../../../shared/types.ts';
 
@@ -56,6 +80,17 @@ export interface PersistedStoreState {
   staffUsers: StaffUser[];
   staffSessions: StaffSessionRecord[];
   subscriptions: SubscriptionRecord[];
+  subscriptionOrders?: SubscriptionOrder[];
+  saasInvoices?: SaaSInvoice[];
+  saasPayments?: SaaSPayment[];
+  creditNotes?: CreditNote[];
+  promotions?: Promotion[];
+  outboxEvents?: OutboxEvent[];
+  billingInbox?: SaaSBillingEventInbox[];
+  accessDelegations?: AccessDelegation[];
+  mediaAssets?: (MediaAsset & { contentBase64: string })[];
+  paymentRequests?: PaymentRequest[];
+  deliveries?: Delivery[];
   auditLogs: AuditLog[];
   clientAccounts: ClientAccount[];
   clientSessions: ClientSessionRecord[];
@@ -77,6 +112,19 @@ export interface PersistedStoreState {
   ][];
   trackingPollCounts: [string, number][];
   promoCampaigns: PromoCampaign[];
+  staffMessages: StaffMessage[];
+  pushSubscriptions: PushSubscription[];
+  messengerConversations?: MessengerConversation[];
+  messengerMessages?: MessengerMessage[];
+  messengerNotifications?: MessengerNotification[];
+  lifecycleBlocks?: LifecycleBlock[];
+  lifecycleRequests?: LifecycleRequest[];
+  productMedia: ProductMedia[];
+  supplierProducts: SupplierProduct[];
+  inventoryLocations: InventoryLocation[];
+  stockLots: StockLot[];
+  priceHistory: ProductPriceHistory[];
+  publications: ProductPublication[];
 }
 
 export function resolveDefaultDbPath(): string {
@@ -378,6 +426,71 @@ export class SqlitePersistence {
         active INTEGER NOT NULL,
         data TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS staff_messages (
+        id TEXT PRIMARY KEY,
+        sender_id TEXT NOT NULL,
+        recipient_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS messenger_conversations (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS messenger_messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS messenger_notifications (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS product_media (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS supplier_products (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS inventory_locations (
+        id TEXT PRIMARY KEY,
+        store_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS stock_lots (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS product_price_history (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS product_publications (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
     `);
   }
 
@@ -477,6 +590,17 @@ export class SqlitePersistence {
       ]),
       trackingPollCounts: trackingRows.map((r) => [r.order_id, r.poll_count]),
       promoCampaigns: this.readAllJson<PromoCampaign>('promo_campaigns'),
+      staffMessages: this.readAllJson<StaffMessage>('staff_messages'),
+      pushSubscriptions: this.readAllJson<PushSubscription>('push_subscriptions'),
+      messengerConversations: this.readAllJson<MessengerConversation>('messenger_conversations'),
+      messengerMessages: this.readAllJson<MessengerMessage>('messenger_messages'),
+      messengerNotifications: this.readAllJson<MessengerNotification>('messenger_notifications'),
+      productMedia: this.readAllJson<ProductMedia>('product_media'),
+      supplierProducts: this.readAllJson<SupplierProduct>('supplier_products'),
+      inventoryLocations: this.readAllJson<InventoryLocation>('inventory_locations'),
+      stockLots: this.readAllJson<StockLot>('stock_lots'),
+      priceHistory: this.readAllJson<ProductPriceHistory>('product_price_history'),
+      publications: this.readAllJson<ProductPublication>('product_publications'),
     };
   }
 
@@ -515,9 +639,20 @@ export class SqlitePersistence {
         'download_logs',
         'loyalty_transactions',
         'promo_campaigns',
+        'staff_messages',
+        'push_subscriptions',
+        'messenger_conversations',
+        'messenger_messages',
+        'messenger_notifications',
         'digital_progress',
         'tracking_state',
         'audit_logs',
+        'product_media',
+        'supplier_products',
+        'inventory_locations',
+        'stock_lots',
+        'product_price_history',
+        'product_publications',
       ];
       for (const tbl of tables) {
         this.db.exec(`DELETE FROM ${tbl}`);
@@ -763,6 +898,67 @@ export class SqlitePersistence {
       );
       for (const pr of state.promoCampaigns) {
         promoStmt.run(pr.id, pr.kind, pr.startDate, pr.endDate, pr.active ? 1 : 0, JSON.stringify(pr));
+      }
+
+      const smStmt = this.db.prepare(
+        'INSERT INTO staff_messages (id, sender_id, recipient_id, created_at, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const sm of state.staffMessages ?? []) {
+        smStmt.run(sm.id, sm.senderId, sm.recipientId, sm.createdAt, JSON.stringify(sm));
+      }
+
+      const psStmt = this.db.prepare(
+        'INSERT INTO push_subscriptions (id, data) VALUES (?, ?)',
+      );
+      for (const ps of state.pushSubscriptions ?? []) {
+        psStmt.run(ps.id, JSON.stringify(ps));
+      }
+
+      const mcStmt = this.db.prepare('INSERT INTO messenger_conversations (id, data) VALUES (?, ?)');
+      for (const mc of state.messengerConversations ?? []) {
+        mcStmt.run(mc.id, JSON.stringify(mc));
+      }
+
+      const mmStmt = this.db.prepare(
+        'INSERT INTO messenger_messages (id, conversation_id, data) VALUES (?, ?, ?)',
+      );
+      for (const mm of state.messengerMessages ?? []) {
+        mmStmt.run(mm.id, mm.conversationId, JSON.stringify(mm));
+      }
+
+      const mnStmt = this.db.prepare('INSERT INTO messenger_notifications (id, data) VALUES (?, ?)');
+      for (const mn of state.messengerNotifications ?? []) {
+        mnStmt.run(mn.id, JSON.stringify(mn));
+      }
+
+      const pmStmt = this.db.prepare('INSERT INTO product_media (id, product_id, data) VALUES (?, ?, ?)');
+      for (const pm of state.productMedia ?? []) {
+        pmStmt.run(pm.id, pm.productId, JSON.stringify(pm));
+      }
+
+      const spStmt = this.db.prepare('INSERT INTO supplier_products (id, product_id, data) VALUES (?, ?, ?)');
+      for (const sp of state.supplierProducts ?? []) {
+        spStmt.run(sp.id, sp.productId, JSON.stringify(sp));
+      }
+
+      const ilStmt = this.db.prepare('INSERT INTO inventory_locations (id, store_id, data) VALUES (?, ?, ?)');
+      for (const il of state.inventoryLocations ?? []) {
+        ilStmt.run(il.id, il.storeId, JSON.stringify(il));
+      }
+
+      const slStmt = this.db.prepare('INSERT INTO stock_lots (id, product_id, data) VALUES (?, ?, ?)');
+      for (const sl of state.stockLots ?? []) {
+        slStmt.run(sl.id, sl.productId, JSON.stringify(sl));
+      }
+
+      const phStmt = this.db.prepare('INSERT INTO product_price_history (id, product_id, data) VALUES (?, ?, ?)');
+      for (const ph of state.priceHistory ?? []) {
+        phStmt.run(ph.id, ph.productId, JSON.stringify(ph));
+      }
+
+      const pubStmt = this.db.prepare('INSERT INTO product_publications (id, product_id, data) VALUES (?, ?, ?)');
+      for (const pub of state.publications ?? []) {
+        pubStmt.run(pub.id, pub.productId, JSON.stringify(pub));
       }
 
       this.db.exec('COMMIT');

@@ -19,3 +19,7 @@ android/capacitor-cordova-android-plugins/build/
 *.keystore
 keystore.properties
 .env.mobile
+
+# Keystores & données locales (ne pas committer)
+*.jks
+/data/

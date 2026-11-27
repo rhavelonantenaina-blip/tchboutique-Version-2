@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TechBoutique — M01 Superadmin · Maquettes</title>
+<meta name="description" content="Prototype M01 : 15 vues d'administration centrale — gestion des boutiques, supervision, admin initial, activation, suspension, remplacement, audit. Variantes Web et APK. Aucun backend, aucune donnée réelle.">
+<style>
+/* Tokens gris/bleu — identité TechBoutique */
+:root{--navy:#0A2540;--blue:#2563EB;--blue-soft:#DBEAFE;--blue-border:#BFDBFE;--bg:#F1F5F9;--surface:#FFFFFF;--ink:#0F172A;--muted:#64748B;--border:#E2E8F0;--green:#16A34A;--green-soft:#D1FAE5;--yellow:#F59E0B;--yellow-soft:#FEF3C7;--red:#DC2626;--red-soft:#FEE2E2;--radius:12px;--shadow:0 1px 3px rgba(15,23,42,0.06);--focus:2px solid #2563EB}
+*{box-sizing:border-box;margin:0;padding:0}
+html{line-height:1.45}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+:focus-visible{outline:var(--focus);outline-offset:2px}
+.app{display:flex;min-height:100vh}
+/* ---------- AppShell : en-tête + navigation ---------- */
+.shell-nav{width:260px;background:var(--navy);color:#fff;position:fixed;top:0;bottom:0;left:0;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column}
+.shell-nav .brand{padding:18px 20px 10px;font-size:17px;font-weight:800;border-bottom:1px solid rgba(255,255,255,.12)}
+.shell-nav .brand span{color:#FACC15}
+.shell-nav .hint{font-size:12px;color:rgba(255,255,255,.65);padding:10px 20px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:10px}
+.shell-nav nav{padding:0 8px}
+.shell-nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:rgba(255,255,255,.78);font-size:13.5px}
+.shell-nav a.active,.shell-nav a:focus-visible{background:rgba(59,101,245,.18);color:#fff}
+.shell-main{flex:1;margin-left:260px;display:flex;flex-direction:column;min-height:100vh}
+.app-shell{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+.app-shell .title{font-size:16px;font-weight:800;color:var(--navy)}
+.app-shell .sub{font-size:12px;color:var(--muted)}
+.ctx-chip{display:flex;align-items:center;gap:8px;border:1px solid var(--blue-border);background:var(--blue-soft);color:var(--navy);border-radius:10px;padding:6px 12px;font-size:12px;font-weight:700}
+.ctx-chip .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px rgba(37,99,235,.25)}
+.segmented{display:inline-flex;border:1px solid var(--border);background:#fff;border-radius:10px;padding:4px}
+.segmented button{border:none;background:transparent;padding:6px 14px;font-size:12.5px;font-weight:800;color:var(--muted);cursor:pointer;border-radius:8px}
+.segmented button.active{background:var(--blue);color:#fff}
+.btn-menu{display:none;border:none;background:transparent;font-size:18px;color:var(--navy);cursor:pointer;padding:6px}
+/* ---------- Vues M01-UI-01 à M01-UI-15 ---------- */
+.screens{max-width:960px;margin:24px auto 40px}
+.screen{display:none;padding-bottom:34px}
+.screen.screen--active{display:block}
+.view{max-width:560px;margin:0 auto}
+.view .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px;margin-bottom:16px}
+.view h2{font-size:17px;font-weight:800;letter-spacing:.2px;margin-bottom:6px}
+.view h2 .spec{font-size:11px;font-weight:800;background:var(--blue-soft);color:#1D4ED8;border:1px solid var(--blue-border);border-radius:6px;padding:1px 8px;margin-left:10px}
+.view p{font-size:13.5px;color:var(--muted);margin:8px 0}
+.view .sub{font-size:12px;color:var(--muted)}
+.auth-card{max-width:460px;margin:0 auto}
+.form-group{margin-bottom:15px}
+.form-group label{display:block;font-size:12px;font-weight:800;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:13px}
+input:focus,select:focus{border-color:var(--blue);outline:var(--focus)}
+textarea{resize:vertical;width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:13px}
+.form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+/* ---------- Boutons ---------- */
+button.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:800;cursor:pointer;min-height:44px}
+.btn-primary{background:var(--blue);color:#fff}
+.btn-primary:disabled{opacity:.6;cursor:not-allowed}
+.btn-secondary{background:#fff;color:var(--navy);border:1px solid var(--border)}
+.btn-ghost{background:transparent;color:var(--blue)}
+.btn-danger{background:var(--red);color:#fff}
+.btn-outline{border:1px dashed var(--border);background:#fff;color:var(--navy)}
+/* ---------- Notices d'état ---------- */
+.notice{display:flex;align-items:flex-start;gap:10px;padding:12px 16px;border-radius:10px;margin-bottom:14px;font-size:13px;line-height:1.45}
+.notice--info{background:var(--blue-soft);border:1px solid var(--blue-border);color:#1D4ED8}
+.notice--success{background:#CCFBF1;border:1px solid #86EFAC;color:#15803d}
+.notice--warning{background:var(--yellow-soft);border:1px solid #FCD34D;color:#92400E}
+.notice--error{background:var(--red-soft);border:1px solid #FCA5A5;color:#991B1B}
+.notice[role="alert"]{font-weight:800}
+.notice .dot{flex-shrink:0;font-size:16px}
+.small{font-size:12px;color:var(--muted)}
+.chip{display:inline-block;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;margin-right:6px}
+.chip--ok{background:#CCFBF1;color:#15803d}
+.chip--no{background:var(--red-soft);color:#991B1B}
+.chip--mute{background:#F1F5F9;color:var(--muted)}
+.chip--blue{background:var(--blue-soft);color:#1D4ED8}
+.chip--red{background:var(--red-soft);color:#991B1B}
+/* ---------- États génériques ---------- */
+.state-box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:44px 20px;text-align:center}
+.state-box .icon{font-size:44px}
+.state-box h3{font-size:17px;font-weight:800;color:var(--ink)}
+.skeleton{background:var(--border);border-radius:10px;height:14px;animation:pulse 1.5s infinite ease-in-out}
+.skeleton.h{height:110px}
+.skeleton.l{height:20px;width:60%}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:.9}}
+.loading-box{display:flex;flex-direction:column;align-items:center;gap:10px;padding:32px;color:var(--muted)}
+.empty-box{text-align:center;padding:32px 20px;color:var(--muted)}
+/* ---------- Composants partagés ---------- */
+.session-card{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:#fff;margin-bottom:9px}
+.session-card .info .name{font-weight:800}
+.session-card .info .sub{font-size:12px;color:var(--muted)}
+.ctx-switcher{border:1px solid var(--border);border-radius:10px;background:#fff;padding:16px}
+.ctx-item{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border:1px solid #EAEAF0;border-radius:10px;background:#fff;margin-bottom:8px;cursor:pointer}
+.ctx-item input{margin:0;width:18px;height:18px}
+.ctx-item.selected{border-color:var(--blue);background:var(--blue-soft)}
+.ctx-item.disabled{opacity:.62;cursor:not-allowed}
+.ctx-item .label{font-size:13.5px;font-weight:800}
+.ctx-item .sub{font-size:12px;color:var(--muted)}
+.modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.4);z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;opacity:0;pointer-events:none;transition:opacity .2s}
+.modal-overlay.open{opacity:1;pointer-events:auto}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:420px;width:100%;max-height:85vh;overflow:auto;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}
+.modal h3{font-size:16px;font-weight:800;margin-bottom:10px}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.toast{position:fixed;top:16px;right:16px;z-index:60}
+.toast-msg{background:#111827;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 10px 20px rgba(0,0,0,.25)}
+@media (max-width:768px){
+.shell-nav{position:fixed;left:-260px;transition:left .25s;z-index:40}
+.shell-nav.open{left:0}
+.shell-main{margin-left:0;padding:12px}
+.app-shell{padding:10px 12px}
+.screens{margin:16px auto 40px}
+.view{padding:0}
+button.btn{min-height:48px;width:100%}
+.form-actions{flex-direction:column}
+.btn-secondary{width:100%}
+.btn-menu{display:block}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="shell-nav" id="shellNav">
+  <div class="brand">Tech<span>Boutique</span></div>
+  <div class="hint">M01 · Superadmin & Gestion des boutiques<br><span style="font-size:11.5px">Prototype de référence — spécification à valider en recette</span></div>
+  <nav>
+    <a class="nav-link active" href="#screen-m01-ui-01" onclick="return showScreen('screen-m01-ui-01')">&#128271; M01-UI-01 Tableau de bord</a>
+    <a class="nav-link" href="#screen-m01-ui-02" onclick="return showScreen('screen-m01-ui-02')">&#128224; M01-UI-02 Répertoire boutiques</a>
+    <a class="nav-link" href="#screen-m01-ui-03" onclick="return showScreen('screen-m01-ui-03')">&#128274; M01-UI-03 Création boutique</a>
+    <a class="nav-link" href="#screen-m01-ui-04" onclick="return showScreen('screen-m01-ui-04')">&#128224; M01-UI-04 Sélection exploitant</a>
+    <a class="nav-link" href="#screen-m01-ui-05" onclick="return showScreen('screen-m01-ui-05')">&#128178; M01-UI-05 Invitation Admin</a>
+    <a class="nav-link" href="#screen-m01-ui-06" onclick="return showScreen('screen-m01-ui-06')">&#127969; M01-UI-06 Fiche boutique/statuts</a>
+    <a class="nav-link" href="#screen-m01-ui-07" onclick="return showScreen('screen-m01-ui-07')">&#128272; M01-UI-07 Modification admin</a>
+    <a class="nav-link" href="#screen-m01-ui-08" onclick="return showScreen('screen-m01-ui-08')">&#10071; M01-UI-08 Préconditions activation</a>
+    <a class="nav-link" href="#screen-m01-ui-09" onclick="return showScreen('screen-m01-ui-09')">&#128681; M01-UI-09 Suspension/réactivation</a>
+    <a class="nav-link" href="#screen-m01-ui-10" onclick="return showScreen('screen-m01-ui-10')">&#128683; M01-UI-10 Remplacement admin</a>
+    <a class="nav-link" href="#screen-m01-ui-11" onclick="return showScreen('screen-m01-ui-11')">&#128100; M01-UI-11 Boutiques exploitant</a>
+    <a class="nav-link" href="#screen-m01-ui-12" onclick="return showScreen('screen-m01-ui-12')">&#9998; M01-UI-12 Alertes/en attente</a>
+    <a class="nav-link" href="#screen-m01-ui-13" onclick="return showScreen('screen-m01-ui-13')">&#9200; M01-UI-13 Archivage/clos</a>
+    <a class="nav-link" href="#screen-m01-ui-14" onclick="return showScreen('screen-m01-ui-14')">&#9888; M01-UI-14 Service indisponible</a>
+    <a class="nav-link" href="#screen-m01-ui-15" onclick="return showScreen('screen-m01-ui-15')">&#128241; M01-UI-15 Assistance/M08</a>
+  </nav>
+</aside>
+
+<div class="shell-main">
+  <header class="app-shell">
+    <button class="btn btn-menu" id="btnMenu" onclick="toggleNav()">&#9776;</button>
+    <div><div class="title" id="shellTitle">Tableau de bord</div><div class="sub" id="shellSub">M01-UI-01 · Gabarit : Administration centrale</div></div>
+    <div class="segmented" role="radiogroup" aria-label="Variante d'affichage">
+      <button class="seg active" onclick="setMode('web',event)">&#128187; Web</button>
+      <button class="seg" onclick="setMode('mobile',event)">&#127970; APK</button>
+    </div>
+    <div class="ctx-chip" id="ctxChip" style="display:none"><span class="dot" aria-hidden="true"></span><span id="ctxLabel">Aucun contexte</span></div>
+    <button class="btn btn-ghost" id="btnDisconnect" onclick="return showScreen('screen-m01-ui-01')">Se déconnecter</button>
+  </header>
+  <div class="screens" id="screens">
+<!-- M01-UI-01 Tableau de bord Superadmin -->
+<section class="screen" id="screen-m01-ui-01" aria-labelledby="t01">
+  <div class="view">
+    <div class="card">
+      <h2 id="t01">Tableau de bord Superadmin<span class="spec">M01-UI-01 · Administration centrale</span></h2>
+      <p class="sub">Vue d'ensemble du parc boutiques : état, demandes en attente, alertes.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+        <div class="stat card"><div class="label">Boutiques Actives</div><div class="value">12</div></div>
+        <div class="stat card"><div class="stat--ok green">Brouillon</div><div class="value">5</div></div>
+        <div class="stat card"><div class="stat--red red">Suspendues</div><div class="value">2</div></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div class="stat card"><div class="label">Demandes vérification</div><div class="value">8</div></div>
+        <div class="stat card"><div class="label">Suspensions en cours</div><div class="value">3</div></div>
+        <div class="stat card"><div class="label">Alertes système</div><div class="value">1</div></div>
+      </div>
+      <div class="form-actions mt-8"><button class="btn btn-primary">Nouvelle boutique</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-02 Répertoire des boutiques -->
+<section class="screen" id="screen-m01-ui-02" aria-labelledby="t02">
+  <div class="view">
+    <div class="card">
+      <h2 id="t02">Répertoire des boutiques<span class="spec">M01-UI-02 · Administration centrale</span></h2>
+      <p class="sub">Liste paginée, recherche et filtres.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+        <div class="input-field"><input type="text" placeholder="Rechercher par nom ou référence"></div>
+        <div class="input-field">
+          <select><option>Toutes les boutiques</option><option>État: Actives</option><option>État: Suspendues</option></select>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- Boutique cards -->
+        <div class="stat card"><div class="label">Boutique TechNova Informatique</div><div class="sub">Exp. TechNova · Actif · Réf: BN-2024-001</div></div>
+        <div class="stat card"><div class="label">Boutique ModaStyle Mode</div><div class="sub">Exp. ModaStyle · Brouillon · Réf: BN-2024-005</div></div>
+        <div class="stat card"><div class="label">Boutique UrbanShoes Chaussures</div><div class="sub">Exp. UrbanShoes · Suspendue · Réf: BN-2024-009</div></div>
+        <div class="stat card"><div class="label">Boutique ...</div><div class="sub">...</div></div>
+      </div>
+      <div class="form-actions" style="margin-top:10px"><button class="btn btn-secondary">Exporter la liste</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-03 Création d'une boutique -->
+<section class="screen" id="screen-m01-ui-03" aria-labelledby="t03">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t03">Création d'une boutique<span class="spec">M01-UI-03 · Création boutique</span></h2>
+      <p class="sub">Renseignez les métadonnées minimales et rattachez à un exploitant.</p>
+      <form onsubmit="return handleCreate(event)">
+        <div class="form-group"><label>Référence technique</label><input type="text" placeholder="BN-2024-XXX" required autocomplete="off"></div>
+        <div class="form-group"><label>Nom public</label><input type="text" placeholder="Nom de la boutique" required></div>
+        <div class="form-group"><label>Pays</label><select><option>Madagascar</option><option>France</option></select></div>
+        <div class="form-group"><label>Coordonnées</label><input type="text" placeholder="+261 32 00 00 00"></div>
+        <div class="form-group"><label>Adresse (si disponible)</label><textarea rows="2" placeholder="Adresse postale"></textarea></div>
+        <div class="form-group"><label>Exploitant</label><select><option value="">Sélectionner un exploitant</option><option>Exp. TechNova</option><option>Exp. ModaStyle</option></select></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Créer la boutique</button><button class="btn btn-ghost" onclick="return showScreen('screen-m01-ui-02')">Annuler</button></div>
+      </form>
+      <p class="small">La référence est immuable. Les coordonnées peuvent évoluer avec traçabilité.</p>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-04 Sélection / rattachement exploitant -->
+<section class="screen" id="screen-m01-ui-04" aria-labelledby="t04">
+  <div class="view">
+    <div class="card">
+      <h2 id="t04">Sélection / rattachement exploitant<span class="spec">M01-UI-04 · Administration centrale</span></h2>
+      <p class="sub">Choisissez un exploitant existant ou initiez son dossier.</p>
+      <div class="ctx-switcher">
+        <div class="ctx-item selected">
+          <div><div class="label">Exp. TechNova</div><div class="sub">SIREN: 792 045 682 00023 · Actif</div></div>
+          <span class="chip chip--ok">Actif</span>
+        </div>
+        <div class="ctx-item">
+          <input type="radio" name="exploitant" id="ex1"><div><div class="label">Exp. ModaStyle</div><div class="sub">SIREN: 801 123 456 00018 · Actif</div></div></div>
+          <span class="chip chip--ok">Actif</span>
+        </div>
+        <div class="ctx-item disabled">
+          <input type="radio" name="exploitant" id="ex2" disabled><div><div class="label">Exp. UrbanShoes</div><div class="sub">SIREN: 905 555 001 00045 · Suspendu</div></div></div>
+          <span class="chip chip--red">Suspendu</span>
+        </div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="return chooseExploitant()">Rattacher</button><button class="btn btn-ghost" onclick="return showScreen('screen-m01-ui-02')">Annuler</button></div>
+    </div>
+    <div id="exploitantNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Exploitant rattache (simulation).</div></div>
+    <div id="exploitantRefusal" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div>Cet exploitant ne peut pas recevoir de nouvelles boutiques (simulation).</div></div>
+  </div>
+</section>
+
+<!-- M01-UI-05 Invitation Admin initial -->
+<section class="screen" id="screen-m01-ui-05" aria-labelledby="t05">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t05">Invitation Admin initial<span class="spec">M01-UI-05 · Administration centrale</span></h2>
+      <p class="sub">L'Admin initial reçoit une invitation à durée limitée, à usage unique, sans mot de passe en clair.</p>
+      <form onsubmit="return handleInvite(event)">
+        <div class="form-group"><label>Email de l'Admin</label><input type="email" placeholder="admin@exemple.mg" required autocomplete="email"></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Envoyer l'invitation</button><button class="btn btn-ghost" onclick="return showScreen('screen-m01-ui-01')">Annuler</button></div>
+      </form>
+      <p class="small">L'invitation est à usage unique et expire. Aucun mot de passe en clair n'est transmis.</p>
+    </div>
+    <div id="inviteNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Invitation envoyée (simulation).</div></div>
+    <div id="inviteRefusal" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div>Invitation expiree ou deja utilisee (simulation).</div></div>
+  </div>
+</section>
+<!-- M01-UI-06 Fiche boutique et statuts -->
+<section class="screen" id="screen-m01-ui-06" aria-labelledby="t06">
+  <div class="view">
+    <div class="card">
+      <h2 id="t06">Fiche boutique et statuts<span class="spec">M01-UI-06 · Administration centrale</span></h2>
+      <p class="sub">Les états de la boutique, vérification, abonnement et publication sont indépendants.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="stat card"><div class="label">Boutique</div><div class="value stat--ok green">ACTIVE</div></div>
+        <div class="stat card"><div class="label">Vérification</div><div class="value stat--mute">Non soumise</div></div>
+        <div class="stat card"><div class="label">Abonnement</div><div class="value stat--mute">Essai</div></div>
+        <div class="stat card"><div class="label">Publication</div><div class="value stat--mute">Non publiée</div></div>
+      </div>
+      <p class="small"><strong>Règle :</strong> Le paiement ne suffit pas à rendre une boutique active. Les états sont indépendants.</p>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-07 Modification administrative -->
+<section class="screen" id="screen-m01-ui-07" aria-labelledby="t07">
+  <div class="view">
+    <div class="card">
+      <h2 id="t07">Modification administrative<span class="spec">M01-UI-07 · Administration centrale</span></h2>
+      <p class="sub">Champs modifiables avec traçabilité.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+        <div class="form-group"><label>Nom public</label><input type="text" value="Boutique TechNova" disabled></div>
+        <div class="form-group"><label>Référence</label><input type="text" value="BN-2024-001" disabled></div>
+        <div class="form-group"><label>Email admin</label><input type="email" value="admin@technova.mg" disabled></div>
+      </div>
+      <p class="small"><strong>Règle :</strong> Seules certaines métadonnées sont modifiables. Toute modification sensible exige un motif, un journal d'audit et une confirmation selon le niveau de risque.</p>
+      <div class="form-actions"><button class="btn btn-primary">Enregistrer les modifications</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-08 Préconditions d'activation -->
+<section class="screen" id="screen-m01-ui-08" aria-labelledby="t08">
+  <div class="view">
+    <div class="card">
+      <h2 id="t08">Préconditions d'activation<span class="spec">M01-UI-08 · Administration centrale</span></h2>
+      <p class="sub">Le système indique séparément conformité, abonnement, sécurité et configuration minimale.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="stat card"><div class="label">Conformité M02</div><div class="value"><span class="chip chip--mute">En attente</span></div></div>
+        <div class="stat card"><div class="label">Abonnement M03</div><div class="value"><span class="chip chip--mute">Essai en cours</span></div></div>
+        <div class="stat card"><div class="label">Sécurité M00</div><div class="value"><span class="chip chip--ok green">Validée</span></div></div>
+        <div class="stat card"><div class="label">Configuration minimale</div><div class="value"><span class="chip chip--mute">Non vérifiée</span></div></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary">Demander validation</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-09 Suspension/réactivation -->
+<section class="screen" id="screen-m01-ui-09" aria-labelledby="t09">
+  <div class="view">
+    <div class="card">
+      <h2 id="t09">Suspension/réactivation<span class="spec">M01-UI-09 · Administration centrale</span></h2>
+      <p class="sub">Les sessions et opérations métier de la boutique sont bloquées. Le portail de régularisation reste accessible.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="stat card"><div class="label">Motif</div><div class="value stat--red red">Impayé</div></div>
+        <div class="stat card"><div class="label">Délai grâce</div><div class="value">Expire le 2026-12-31</div></div>
+        <div class="stat card"><div class="label">Portal régularisation</div><div class="value"><a href="#" class="chip chip--blue">Accéder au portail</a></div></div>
+      </div>
+      <p class="small"><strong>Règle :</strong> La suspension bloque les opérations métier mais conserve les données. La réactivation ne rétablit pas les comptes individuellement bloqués pour fraude.</p>
+      <div class="form-actions"><button class="btn btn-primary">Réévaluer et réactiver</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-10 Remplacement Admin -->
+<section class="screen" id="screen-m01-ui-10" aria-labelledby="t10">
+  <div class="view">
+    <div class="card">
+      <h2 id="t10">Remplacement Admin<span class="spec">M01-UI-10 · Administration centrale</span></h2>
+      <p class="sub">Le changement d'Admin doit révoquer les accès de l'ancien Admin et inviter le nouveau titulaire.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="form-group"><label>Ancien Admin</label><input type="text" value="admin@technova.mg" disabled></div>
+        <div class="form-group"><label>Nouvel Admin</label><input type="email" placeholder="nouvel-admin@exemple.mg" required></div>
+      </div>
+      <p class="small"><strong>Règle :</strong> Le changement d'Admin révoque les accès de l'ancien Admin à cette boutique et préserve ses éventuels autres accès légitimes. Une invitation sécurisée est envoyée au nouvel Admin.</p>
+      <div class="form-actions"><button class="btn btn-primary">Valider le remplacement</button></div>
+    </div>
+  </div>
+</section>
+<!-- M01-UI-11 Boutiques d'un exploitant -->
+<section class="screen" id="screen-m01-ui-11" aria-labelledby="t11">
+  <div class="view">
+    <div class="card">
+      <h2 id="t11">Boutiques d'un exploitant<span class="spec">M01-UI-11 · Administration centrale</span></h2>
+      <p class="sub">Vue groupée des boutiques belonging à un même exploitant, sans mélange de données métier.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div class="stat card"><div class="label">Boutique A</div><div class="sub">Actif · Réf: BN-2024-001</div></div>
+        <div class="stat card"><div class="label">Boutique B</div><div class="sub">Suspendue · Réf: BN-2024-005</div></div>
+        <div class="stat card"><div class="label">Boutique C</div><div class="sub">Brouillon · Réf: BN-2024-009</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-12 Alertes et demandes en attente -->
+<section class="screen" id="screen-m01-ui-12" aria-labelledby="t12">
+  <div class="view">
+    <div class="card">
+      <h2 id="t12">Alertes et demandes en attente<span class="spec">M01-UI-12 · Administration centrale</span></p>
+      <p class="sub">Liste des opérations sensibles en attente de traitement.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div class="stat card"><div class="label">Demande vérification</div><div class="value stat--mute">8 en attente</div></div>
+        <div class="stat card"><div class="label">Suspension demandée</div><div class="value stat--red red">3 en attente</div></div>
+        <div class="stat card"><div class="label">Remplacement Admin</div><div class="value stat--mute">1 en attente</div></div>
+      </div>
+      <p class="small">Toutes les opérations sensibles apparaissent dans le journal d'audit.</p>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-13 Archivage et clôture -->
+<section class="screen" id="screen-m01-ui-13" aria-labelledby="t13">
+  <div class="view">
+    <div class="card">
+      <h2 id="t13">Archivage et clôture<span class="spec">M01-UI-13 · Administration centrale</span></p>
+      <p class="sub">L'archivage n'entraîne aucune suppression immédiate : conservation, export et effacement selon politique.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="stat card"><div class="label">Boutiques archivées</div><div class="value">4</div></div>
+        <div class="stat card"><div class="label">Export disponible</div><div class="value"><a href="#" class="chip chip--blue">Télécharger</a></div></div>
+        <div class="stat card"><div class="label">Effacement programmé</div><div class="value">Dans 30 jours</div></div>
+      </div>
+      <p class="small"><strong>Règle :</strong> L'archivage n'entraîne aucune suppression immédiate. La conservation, l'export et l'effacement éventuel suivent une politique explicite et les obligations applicables.</p>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-14 Service indisponible -->
+<section class="screen" id="screen-m01-ui-14" aria-labelledby="t14">
+  <div class="view">
+    <div class="card state-box">
+      <div class="icon">&#9888;</div>
+      <h3>Service temporairement indisponible</h3>
+      <p>Le service est momentanément inaccessible. Aucune trace technique n'affichee et aucune nouvelle execution automatique n'est lancee.</p>
+      <div class="form-actions"><button class="btn btn-primary" onclick="return alert('Réessayer')">Réessayer</button><button class="btn btn-ghost" onclick="return alert('Contacter l'assistance M08')">Assistance</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M01-UI-15 Assistance et récupération (point d'entrée M08) -->
+<section class="screen" id="screen-m01-ui-15" aria-labelledby="t15">
+  <div class="view">
+    <div class="card">
+      <h2 id="t15">Assistance et récupération<span class="spec">M01-UI-15 · Administration centrale · Point d'entrée M08</span></p>
+      <p class="sub">Incident signalé et qualifié. Personne habilitee approuve et exécute la procédure technique autorisée.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="stat card"><div class="label">Type d'incident</div><div class="value"><select><option>Panne technique</option><option>Sécurité compromis</option><option>Perte de données</option></select></div></div>
+        <div class="stat card"><div class="label">Demandeur</div><div class="value">Superadmin</div></div>
+        <div class="stat card"><div class="label">Statut</div><div class="value stat--mute">En attente approbation</div></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary">Exécuter la procédure</button><button class="btn btn-ghost" onclick="return showScreen('screen-m01-ui-01')">Annuler</button></div>
+    </div>
+  </div>
+</section>

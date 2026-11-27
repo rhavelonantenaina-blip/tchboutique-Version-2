@@ -17,7 +17,7 @@ function getCookie(name: string): string | null {
  */
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   return `${API_BASE_URL}/api/v1${path}`;
 }
 
@@ -30,6 +30,15 @@ export function setAuthToken(token: string | null): void {
 
 export function setClientAuthToken(token: string | null): void {
   clientBearerToken = token;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -62,7 +71,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    throw new Error(data.error || `Erreur serveur (${res.status})`);
+    throw new ApiError(data.error || `Erreur serveur (${res.status})`, res.status);
   }
   return data;
 }

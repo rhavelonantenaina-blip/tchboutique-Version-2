@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TechBoutique — M00 Socle plateforme · Maquettes</title>
+<meta name="description" content="Prototype de conception M00 : 14 vues d'authentification, de contexte et de gestion de compte. Variantes bureau et appli. Aucun backend, aucune donnee reelle.">
+<style>
+/* Tokens gris/bleu — identite TechBoutique */
+:root{--navy:#0A2540;--blue:#2563EB;--blue-soft:#DBEAFE;--blue-border:#BFDBFE;--bg:#F1F5F9;--surface:#FFFFFF;--ink:#0F172A;--muted:#64748B;--border:#E2E8F0;--green:#16A34A;--green-soft:#D1FAE5;--yellow:#F59E0B;--yellow-soft:#FEF3C7;--red:#DC2626;--red-soft:#FEE2E2;--radius:12px;--shadow:0 1px 3px rgba(15,23,42,0.06);--focus:2px solid #2563EB}
+*{box-sizing:border-box;margin:0;padding:0}
+html{line-height:1.45}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+:focus-visible{outline:var(--focus);outline-offset:2px}
+.app{display:flex;min-height:100vh}
+/* ---------- AppShell : entete + navigation ---------- */
+.shell-nav{width:260px;background:var(--navy);color:#fff;position:fixed;top:0;bottom:0;left:0;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column}
+.shell-nav .brand{padding:18px 20px 10px;font-size:17px;font-weight:800;border-bottom:1px solid rgba(255,255,255,.12)}
+.shell-nav .brand span{color:#FACC15}
+.shell-nav .hint{font-size:12px;color:rgba(255,255,255,.65);padding:10px 20px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:10px}
+.shell-nav nav{padding:0 8px}
+.shell-nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:rgba(255,255,255,.78);font-size:13.5px}
+.shell-nav a.active,.shell-nav a:focus-visible{background:rgba(59,101,245,.18);color:#fff}
+.shell-main{flex:1;margin-left:260px;display:flex;flex-direction:column;min-height:100vh}
+.app-shell{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+.app-shell .title{font-size:16px;font-weight:800;color:var(--navy)}
+.app-shell .sub{font-size:12px;color:var(--muted)}
+.ctx-chip{display:flex;align-items:center;gap:8px;border:1px solid var(--blue-border);background:var(--blue-soft);color:var(--navy);border-radius:10px;padding:6px 12px;font-size:12px;font-weight:700}
+.ctx-chip .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px rgba(37,99,235,.25)}
+.segmented{display:inline-flex;border:1px solid var(--border);background:#fff;border-radius:10px;padding:4px}
+.segmented button{border:none;background:transparent;padding:6px 14px;font-size:12.5px;font-weight:800;color:var(--muted);cursor:pointer;border-radius:8px}
+.segmented button.active{background:var(--blue);color:#fff}
+.btn-menu{display:none;border:none;background:transparent;font-size:18px;color:var(--navy);cursor:pointer;padding:6px}/* ---------- Vues ---------- */
+.screens{max-width:920px;margin:24px auto 40px}
+.screen{display:none;padding-bottom:34px}
+.screen.screen--active{display:block}
+.view{max-width:520px;margin:0 auto}
+.view .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px;margin-bottom:16px}
+.view h2{font-size:17px;font-weight:800;letter-spacing:.2px;margin-bottom:6px}
+.view h2 .spec{font-size:11px;font-weight:800;background:var(--blue-soft);color:#1D4ED8;border:1px solid var(--blue-border);border-radius:6px;padding:1px 8px;margin-left:10px}
+.view p{font-size:13.5px;color:var(--muted);margin:8px 0}
+.view .sub{font-size:12px;color:var(--muted)}
+.auth-card{max-width:420px;margin:0 auto}
+.form-group{margin-bottom:15px}
+.form-group label{display:block;font-size:12px;font-weight:800;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:13px}
+input:focus,select:focus{border-color:var(--blue);outline:var(--focus)}
+textarea{resize:vertical;width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:13px}
+.form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+/* ---------- Boutons (cibles tactiles >= 44px) ---------- */
+button.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:800;cursor:pointer;min-height:44px}
+.btn-primary{background:var(--blue);color:#fff}
+.btn-primary:disabled{opacity:.6;cursor:not-allowed}
+.btn-secondary{background:#fff;color:var(--navy);border:1px solid var(--border)}
+.btn-ghost{background:transparent;color:var(--blue)}
+.btn-danger{background:var(--red);color:#fff}
+.btn-outline{border:1px dashed var(--border);background:#fff;color:var(--navy)}
+/* ---------- Notices d'etat ---------- */
+.notice{display:flex;align-items:flex-start;gap:10px;padding:12px 16px;border-radius:10px;margin-bottom:14px;font-size:13px;line-height:1.45}
+.notice--info{background:var(--blue-soft);border:1px solid var(--blue-border);color:#1D4ED8}
+.notice--success{background:#CCFBF1;border:1px solid #86EFAC;color:#15803d}
+.notice--warning{background:var(--yellow-soft);border:1px solid #FCD34D;color:#92400E}
+.notice--error{background:var(--red-soft);border:1px solid #FCA5A5;color:#991B1B}
+.notice[role="alert"]{font-weight:800}
+.notice .dot{flex-shrink:0;font-size:16px}
+.small{font-size:12px;color:var(--muted)}
+.chip{display:inline-block;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;margin-right:6px}
+.chip--ok{background:#CCFBF1;color:#15803d}
+.chip--no{background:var(--red-soft);color:#991B1B}
+.chip--mute{background:#F1F5F9;color:var(--muted)}
+.chip--blue{background:var(--blue-soft);color:#1D4ED8}
+.chip--red{background:var(--red-soft);color:#991B1B}
+/* ---------- Etats generiques ---------- */
+.state-box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:44px 20px;text-align:center}
+.state-box .icon{font-size:44px}
+.state-box h3{font-size:17px;font-weight:800;color:var(--ink)}
+.skeleton{background:var(--border);border-radius:10px;height:14px;animation:pulse 1.5s infinite ease-in-out}
+.skeleton.h{height:110px}
+.skeleton.l{height:20px;width:60%}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:.9}}
+.loading-box{display:flex;flex-direction:column;align-items:center;gap:10px;padding:32px;color:var(--muted)}
+.empty-box{text-align:center;padding:32px 20px;color:var(--muted)}
+/* ---------- Composants partages ---------- */
+.session-card{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:#fff;margin-bottom:9px}
+.session-card .info .name{font-weight:800}
+.session-card .info .sub{font-size:12px;color:var(--muted)}
+.ctx-switcher{border:1px solid var(--border);border-radius:10px;background:#fff;padding:16px}
+.ctx-item{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border:1px solid #EAEAF0;border-radius:10px;background:#fff;margin-bottom:8px;cursor:pointer}
+.ctx-item input{margin:0;width:18px;height:18px}
+.ctx-item.selected{border-color:var(--blue);background:var(--blue-soft)}
+.ctx-item.disabled{opacity:.62;cursor:not-allowed}
+.ctx-item .label{font-size:13.5px;font-weight:800}
+.ctx-item .sub{font-size:12px;color:var(--muted)}
+.modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.4);z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;opacity:0;pointer-events:none;transition:opacity .2s}
+.modal-overlay.open{opacity:1;pointer-events:auto}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:400px;width:100%;max-height:85vh;overflow:auto;box-shadow:0 25px 50px -12px rgba(0,0,0,.25)}
+.modal h3{font-size:16px;font-weight:800;margin-bottom:10px}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.toast{position:fixed;top:16px;right:16px;z-index:60}
+.toast-msg{background:#111827;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 10px 20px rgba(0,0,0,.25)}
+@media (max-width:768px){
+.shell-nav{position:fixed;left:-260px;transition:left .25s;z-index:40}
+.shell-nav.open{left:0}
+.shell-main{margin-left:0;padding:12px}
+.app-shell{padding:10px 12px}
+.screens{margin:16px auto 40px}
+.view{padding:0}
+button.btn{min-height:48px;width:100%}
+.form-actions{flex-direction:column}
+.btn-secondary{width:100%}
+.btn-menu{display:block}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="shell-nav" id="shellNav">
+  <div class="brand">Tech<span>Boutique</span></div>
+  <div class="hint">M00 · Socle plateforme<br><span style="font-size:11.5px">Prototype de conception — sans donnees reelles</span></div>
+  <nav>
+    <a class="nav-link active" href="#screen-m00-ui-01" onclick="return showScreen('screen-m00-ui-01')">&#128271; M00-UI-01 Connexion</a>
+    <a class="nav-link" href="#screen-m00-ui-02" onclick="return showScreen('screen-m00-ui-02')">&#128224; M00-UI-02 Premiere connexion / invitation</a>
+    <a class="nav-link" href="#screen-m00-ui-03" onclick="return showScreen('screen-m00-ui-03')">&#128274; M00-UI-03 Mot de passe oublie</a>
+    <a class="nav-link" href="#screen-m00-ui-04" onclick="return showScreen('screen-m00-ui-04')">&#128266; M00-UI-04 Reinitialiser le mot de passe</a>
+    <a class="nav-link" href="#screen-m00-ui-05" onclick="return showScreen('screen-m00-ui-05')">&#128178; M00-UI-05 Verification MFA</a>
+    <a class="nav-link" href="#screen-m00-ui-06" onclick="return showScreen('screen-m00-ui-06')">&#127969; M00-UI-06 Selection du contexte</a>
+    <a class="nav-link" href="#screen-m00-ui-07" onclick="return showScreen('screen-m00-ui-07')">&#128272; M00-UI-07 Changer de contexte</a>
+    <a class="nav-link" href="#screen-m00-ui-08" onclick="return showScreen('screen-m00-ui-08')">&#128100; M00-UI-08 Mon profil</a>
+    <a class="nav-link" href="#screen-m00-ui-09" onclick="return showScreen('screen-m00-ui-09')">&#9998; M00-UI-09 Preferences</a>
+    <a class="nav-link" href="#screen-m00-ui-10" onclick="return showScreen('screen-m00-ui-10')">&#128271; M00-UI-10 Securite et sessions</a>
+    <a class="nav-link" href="#screen-m00-ui-11" onclick="return showScreen('screen-m00-ui-11')">&#128683; M00-UI-11 Acces refuse / verrouille</a>
+    <a class="nav-link" href="#screen-m00-ui-12" onclick="return showScreen('screen-m00-ui-12')">&#128681; M00-UI-12 Boutique suspendue</a>
+    <a class="nav-link" href="#screen-m00-ui-13" onclick="return showScreen('screen-m00-ui-13')">&#9200; M00-UI-13 Session expiree</a>
+    <a class="nav-link" href="#screen-m00-ui-14" onclick="return showScreen('screen-m00-ui-14')">&#9888; M00-UI-14 Service indisponible</a>
+  </nav>
+</aside>
+
+<div class="shell-main">
+  <header class="app-shell">
+    <button class="btn btn-menu" id="btnMenu" onclick="toggleNav()">&#9776;</button>
+    <div><div class="title" id="shellTitle">Connexion</div><div class="sub" id="shellSub">M00-UI-01 · Gabarit : Public / authentification</div></div>
+    <div class="segmented" role="radiogroup" aria-label="Variante d'affichage">
+      <button class="seg active" onclick="setMode('bureau',event)">&#128187; Bureau</button>
+      <button class="seg" onclick="setMode('appli',event)">&#127970; Appli</button>
+    </div>
+    <div class="ctx-chip" id="ctxChip" style="display:none"><span class="dot" aria-hidden="true"></span><span id="ctxLabel">Aucun contexte</span></div>
+    <button class="btn btn-ghost" id="btnDisconnect" onclick="return showScreen('screen-m00-ui-01')">Se deconnecter</button>
+  </header>
+  <div class="screens" id="screens">
+<!-- M00-UI-01 Connexion -->
+<section class="screen" id="screen-m00-ui-01" aria-labelledby="t01">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t01">Connexion<span class="spec">M00-UI-01 · Public / authentification</span></h2>
+      <p class="sub">Connexion a votre espace professionnel. En cas de succes, le serveur peut exiger une verification MFA ou une selection de contexte.</p>
+      <form onsubmit="return handleLogin(event)">
+        <div class="form-group"><label>Adresse e-mail</label><input type="email" id="loginEmail" placeholder="nom@exemple.mg" required autocomplete="email"></div>
+        <div class="form-group"><label>Mot de passe</label><input type="password" id="loginPwd" required autocomplete="current-password"></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnLogin">Se connecter</button></div>
+      </form>
+      <p style="text-align:center"><a href="#" onclick="return showScreen('screen-m00-ui-03')">Mot de passe oublie ?</a></p>
+    </div>
+    <div id="loginNotice" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div>Identifiants ou mot de passe invalide. Veuillez reessayer.</div></div>
+  </div>
+</section>
+
+<!-- M00-UI-02 Premiere connexion / invitation -->
+<section class="screen" id="screen-m00-ui-02" aria-labelledby="t02">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t02">Premiere connexion / invitation<span class="spec">M00-UI-02 · Public / authentification</span></h2>
+      <p class="sub">Creation du mot de passe a partir d'une invitation envoyee par l'administrateur.</p>
+      <form onsubmit="return handleInvite(event)">
+        <div class="form-group"><label>E-mail</label><input type="email" id="invEmail" placeholder="nom@exemple.mg" required autocomplete="email"></div>
+        <div class="form-group"><label>Nouveau mot de passe</label><input type="password" id="invPwd" required autocomplete="new-password"></div>
+        <div class="form-group"><label>Confirmer le mot de passe</label><input type="password" id="invPwd2" required autocomplete="new-password"></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnInvite">Accepter l'invitation</button><button class="btn btn-ghost" onclick="return handleRefuseInvite()">Refuser</button></div>
+      </form>
+      <p style="text-align:center"><a href="#" onclick="return showScreen('screen-m00-ui-01')">Retour a la connexion</a></p>
+    </div>
+    <div id="inviteNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Compte active. Vous etes redirige vers la selection de contexte (simulation).</div></div>
+    <div id="inviteRefusal" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div>Invitation refusee (simulation).</div></div>
+    <p class="small">Refus possibles cites par le serveur : invitation expiree, revoquee, deja utilisee, ou compte existant. Aucun detail de compte n'est affiche.</p>
+  </div>
+</section>
+
+<!-- M00-UI-03 Mot de passe oublie -->
+<section class="screen" id="screen-m00-ui-03" aria-labelledby="t03">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t03">Mot de passe oublie<span class="spec">M00-UI-03 · Public / authentification</span></h2>
+      <p class="sub">Saisissez votre adresse e-mail pour recevoir les instructions de reinitialisation.</p>
+      <form onsubmit="return handleForgot(event)">
+        <div class="form-group"><label>Adresse e-mail</label><input type="email" id="forgotEmail" placeholder="nom@exemple.mg" required autocomplete="email"></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnForgot">Envoyer les instructions</button></div>
+      </form>
+      <p style="text-align:center"><a href="#" onclick="return showScreen('screen-m00-ui-01')">Retour a la connexion</a></p>
+    </div>
+    <div id="forgotNotice" class="notice notice--info" style="display:none" role="status"><span class="dot">&#128204;</span><div>Si un compte est associe a cette adresse, vous recevrez les instructions de reinitialisation. (Reponse neutre — existence du compte non confirmee.)</div></div>
+  </div>
+</section>
+
+<!-- M00-UI-04 Reinitialiser le mot de passe -->
+<section class="screen" id="screen-m00-ui-04" aria-labelledby="t04">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t04">Reinitialiser le mot de passe<span class="spec">M00-UI-04 · Public / authentification</span></h2>
+      <p class="sub">Nouveau mot de passe defini a partir du lien de reinitialisation recu par e-mail.</p>
+      <form onsubmit="return handleReset(event)">
+        <div class="form-group"><label>Nouveau mot de passe</label><input type="password" id="resetPwd" required autocomplete="new-password"></div>
+        <div class="form-group"><label>Confirmer le mot de passe</label><input type="password" id="resetPwd2" required autocomplete="new-password"></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnReset">Enregistrer</button><button class="btn btn-ghost" onclick="return showScreen('screen-m00-ui-01')">Retour a la connexion</button></div>
+      </form>
+    </div>
+    <div id="resetNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Mot de passe enregistre. Toutes les sessions actives ont ete revoquees (simulation).</div></div>
+    <p class="small">Etats possibles cites par le serveur : lien expire, secret insuffisant, succes. Aucun detail technique n'est affiche.</p>
+  </div>
+</section>
+
+<!-- M00-UI-05 Verification MFA -->
+<section class="screen" id="screen-m00-ui-05" aria-labelledby="t05">
+  <div class="view">
+    <div class="card auth-card">
+      <h2 id="t05">Verification MFA<span class="spec">M00-UI-05 · Public / authentification</span></h2>
+      <p class="sub">Saisissez le code a 6 chiffres recu sur votre methode de verification.</p>
+      <form onsubmit="return handleMfa(event)">
+        <div class="form-group"><label>Code de verification</label><input type="text" id="mfaCode" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnMfa">Verifier</button><button class="btn btn-ghost" onclick="return handleMfaOther()">Autre methode autorisee</button></div>
+      </form>
+      <p class="small" id="mfaAttempts"></p>
+    </div>
+    <div id="mfaNotice" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div id="mfaMsg">Code invalide. Veuillez reessayer.</div></div>
+    <div id="mfaSuccess" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Code verifie. Acces au contexte (simulation).</div></div>
+    <p style="text-align:center"><a href="#" onclick="return showScreen('screen-m00-ui-01')">Retour a la connexion</a></p>
+  </div>
+</section>
+
+<!-- M00-UI-06 Selection du contexte -->
+<section class="screen" id="screen-m00-ui-06" aria-labelledby="t06">
+  <div class="view">
+    <div class="card">
+      <h2 id="t06">Selection du contexte<span class="spec">M00-UI-06 · Connecte / contexte</span></h2>
+      <p class="sub">Choisissez le contexte (boutique ou service) dans lequel travailler. Seuls les contextes autorises sont presents.</p>
+      <div class="ctx-switcher">
+        <div class="ctx-item selected">
+          <div><div class="label">Boutique Analakely</div><div class="sub">Commerce de detail · Actif</div></div>
+          <span class="chip chip--ok">Actif</span>
+        </div>
+        <div class="ctx-item">
+          <input type="radio" name="ctx" id="ctx2"><div><div class="label">Service comptabilite</div><div class="sub">Siège · Actif</div></div>
+          <span class="chip chip--ok">Actif</span>
+        </div>
+        <div class="ctx-item disabled">
+          <input type="radio" name="ctx" id="ctx3" disabled><div><div class="label">Boutique Fianarantsoa</div><div class="sub">Commerce de detail · Suspendue</div></div>
+          <span class="chip chip--red">Suspendue</span>
+        </div>
+      </div>
+      <div class="form-actions" style="margin-top:6px"><button class="btn btn-primary" onclick="return chooseContext()">Choisir le contexte</button><button class="btn btn-ghost" id="btnDisconnect2" onclick="return showScreen('screen-m00-ui-01')">Se deconnecter</button></div>
+    </div>
+    <div id="ctxNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div id="ctxMsg">Contexte applique (simulation).</div></div>
+    <div id="ctxRefusal" class="notice notice--error" style="display:none" role="alert"><span class="dot">&#9888;</span><div>Cette boutique est suspendue : la selection est restreinte (simulation).</div></div>
+  </div>
+</section>
+
+<!-- M00-UI-07 Changer de contexte -->
+<section class="screen" id="screen-m00-ui-07" aria-labelledby="t07">
+  <div class="view">
+    <div class="card">
+      <h2 id="t07">Changer de contexte<span class="spec">M00-UI-07 · Connecte / contexte</span></h2>
+      <p class="sub">Recherchez une boutique ou un service, puis appliquez le contexte.</p>
+      <div class="form-group"><label>Rechercher une boutique ou un service</label><input type="search" id="ctxSearch" placeholder="ex: Analakely, comptabilite..." aria-label="Recherche de contexte"></div>
+      <div class="ctx-switcher" id="ctxList">
+        <div class="ctx-item"><input type="radio" name="ctx2" id="c2a"><div><div class="label">Boutique Analakely</div><div class="sub">Commerce de detail · Actif</div></div></div>
+        <div class="ctx-item"><input type="radio" name="ctx2" id="c2b"><div><div class="label">Boutique Fianarantsoa</div><div class="sub">Commerce de detail · Suspendue</div></div></div>
+        <div class="ctx-item"><input type="radio" name="ctx2" id="c2c"><div><div class="label">Service comptabilite</div><div class="sub">Siege · Actif</div></div></div>
+        <div class="ctx-item"><input type="radio" name="ctx2" id="c2d"><div><div class="label">Service logistique</div><div class="sub">Siege · Actif</div></div></div>
+      </div>
+      <div class="form-actions" style="margin-top:6px"><button class="btn btn-primary" id="btnApplyCtx">Appliquer le contexte</button><button class="btn btn-ghost" onclick="return showScreen('screen-m00-ui-06')">Annuler</button></div>
+    </div>
+    <div id="ctxApplyNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Contexte revalide par le serveur. Saisies confirmes, caches reinitialises (simulation).</div></div>
+  </div>
+</section>
+<!-- M00-UI-08 Mon profil -->
+<section class="screen" id="screen-m00-ui-08" aria-labelledby="t08">
+  <div class="view">
+    <div class="card">
+      <h2 id="t08">Mon profil<span class="spec">M00-UI-08 · Connecte / contexte</span></h2>
+      <p class="sub">Modifiez vos coordonnees personnelles. Les roles ne sont pas modifiables depuis l'interface.</p>
+      <form onsubmit="return handleProfile(event)">
+        <div class="form-group"><label>Nom affiche</label><input type="text" id="profName" value="Rakoto Mami" required></div>
+        <div class="form-group"><label>Adresse e-mail</label><input type="email" id="profEmail" value="rakoto.mami@exemple.mg" required></div>
+        <div class="form-group"><label>Telephone</label><input type="tel" id="profPhone" value="+261 32 00 000 00"></div>
+        <p class="small"><strong>Roles :</strong> <span class="chip chip--mute">Admin boutique</span> <span class="chip chip--mute">Lecture seule (non modifiable)</span></p>
+        <div class="form-actions"><button class="btn btn-primary" id="btnProfile">Enregistrer</button><button class="btn btn-ghost" onclick="return openModal('modalVerify')">Verifier mes coordonnees</button></div>
+      </form>
+    </div>
+    <div id="profileNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Coordonnees enregistrees. La modification sensible est soumise a revalidation serveur (simulation).</div></div>
+  </div>
+</section>
+
+<!-- AccessibleModal : verification des coordonnees -->
+<div class="modal-overlay" id="modalVerify" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalVerifyTitle">
+    <h3 id="modalVerifyTitle">Verification des coordonnees</h3>
+    <p>Saisissez le code de verification recu par e-mail ou SMS pour confirmer cette modification sensible.</p>
+    <div class="form-group" style="margin-bottom:6px"><label>Code de verification</label><input type="text" id="verifyCode" maxlength="6" placeholder="123456"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="return closeModal()">Annuler</button><button class="btn btn-primary" onclick="return handleVerify()">Confirmer</button></div>
+  </div>
+</div>
+
+<!-- M00-UI-09 Preferences -->
+<section class="screen" id="screen-m00-ui-09" aria-labelledby="t09">
+  <div class="view">
+    <div class="card">
+      <h2 id="t09">Preferences<span class="spec">M00-UI-09 · Connecte / contexte</span></h2>
+      <p class="sub">Langue, fuseau horaire et format d'affichage de la date.</p>
+      <form onsubmit="return handlePrefs(event)">
+        <div class="form-group"><label>Langue</label><select id="prefLang"><option>Francais</option><option>Anglais</option></select></div>
+        <div class="form-group"><label>Fuseau horaire</label><select id="prefTz"><option>Indian/Antananarivo</option><option>Europe/Paris</option><option>UTC</option></select></div>
+        <div class="form-group"><label>Format de date</label><select id="prefDate"><option>JJ/MM/AAAA</option><option>MM/JJ/AAAA</option><option>AAAA-MM-JJ</option></select></div>
+        <div class="form-actions"><button class="btn btn-primary" id="btnPrefs">Enregistrer</button><button class="btn btn-ghost" onclick="return resetPrefs()">Valeurs par defaut</button></div>
+      </form>
+    </div>
+    <div id="prefsNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div>Preferences enregistrees (simulation).</div></div>
+    <p class="small"><strong>Regle :</strong> la monnaie d'affichage ne modifie pas la comptabilite. Les operations financieres restent intractables depuis cette vue.</p>
+  </div>
+</section>
+
+<!-- M00-UI-10 Securite et sessions -->
+<section class="screen" id="screen-m00-ui-10" aria-labelledby="t10">
+  <div class="view">
+    <div class="card">
+      <h2 id="t10">Securite et sessions<span class="spec">M00-UI-10 · Connecte / contexte</span></h2>
+      <p class="sub">Gerrez vos appareils connectes et revoquez les sessions dont vous n'avez plus besoin.</p>
+      <div id="sessionsList">
+        <div class="session-card"><div class="info"><div class="name">Ce navigateur (Chrome)</div><div class="sub">Analakely · Actif · maintenant</div></div><span class="small">Session courante</span></div>
+        <div class="session-card"><div class="info"><div class="name">Android — TechBoutique APK</div><div class="sub">Fianarantsoa · Actif · il y a 2 jours</div></div><button class="btn btn-ghost" style="min-height:auto;padding:6px 10px;font-size:12px" onclick="return revokeSession(this)">Revoquer</button></div>
+        <div class="session-card"><div class="info"><div class="name">Safari — iPad</div><div class="sub">Antananarivo · Inactif · il y a 14 jours</div></div><button class="btn btn-ghost" style="min-height:auto;padding:6px 10px;font-size:12px" onclick="return revokeSession(this)">Revoquer</button></div>
+      </div>
+      <p class="small">Une reauthentification MFA est requise pour revoquer une session tierce. La revoque est confirmee avant execution.</p>
+      <div class="form-actions" style="margin-top:10px"><button class="btn btn-primary" onclick="return openModal('modalSessions')">Deconnecter tous les appareils</button></div>
+    </div>
+    <div id="sessionsNotice" class="notice notice--success" style="display:none" role="status"><span class="dot">&#10004;</span><div id="sessionsMsg">Session revoquee (simulation).</div></div>
+  </div>
+</section>
+
+<!-- Modal de confirmation : deconnexion tous appareils -->
+<div class="modal-overlay" id="modalSessions" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalSessionsTitle">
+    <h3 id="modalSessionsTitle">Deconnecter tous les appareils</h3>
+    <p>Toutes vos sessions actives seront terminees, y compris cet appareil. Une reauthentification sera necessaire.</p>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="return closeModal()">Annuler</button><button class="btn btn-danger" onclick="return handleRevokeAll()">Confirmer la deconnexion</button></div>
+  </div>
+</div>
+
+<!-- M00-UI-11 Acces refuse / compte verrouille -->
+<section class="screen" id="screen-m00-ui-11" aria-labelledby="t11">
+  <div class="view">
+    <div class="card state-box">
+      <div class="icon">&#128683;</div>
+      <h3>Acces refuse</h3>
+      <p>Votre acces est temporairement restreint. Aucun detail technique ni information privee n'est affiche.</p>
+      <div class="form-actions"><button class="btn btn-primary" onclick="return showScreen('screen-m00-ui-08')">Retour a mon espace</button><button class="btn btn-ghost" onclick="return alert('Centre d'assistant simule : support@techboutique.mg')">Contacter l'assistance</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M00-UI-12 Boutique suspendue -->
+<section class="screen" id="screen-m00-ui-12" aria-labelledby="t12">
+  <div class="view">
+    <div class="card state-box">
+      <div class="icon">&#128681;</div>
+      <h3>Boutique suspendue</h3>
+      <p>Cette boutique est actuellement suspendue. Les operations commerciales sont bloquees, les donnees sont conservees et le paiement reste reserve aux habilites.</p>
+      <p class="small"><strong>Aucune action commerciale n'est disponible dans cet etat.</strong></p>
+      <div class="form-actions"><button class="btn btn-primary" onclick="return alert('Portail de regularisation simule')">Portail de regularisation</button><button class="btn btn-ghost" onclick="return alert('Centre d'assistant simule')">Assistance</button><button class="btn btn-ghost" onclick="return showScreen('screen-m00-ui-07')">Changer de contexte</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M00-UI-13 Session expiree -->
+<section class="screen" id="screen-m00-ui-13" aria-labelledby="t13">
+  <div class="view">
+    <div class="card state-box">
+      <div class="icon">&#9200;</div>
+      <h3>Session expiree</h3>
+      <p>Votre session a expiree. Reconnectez-vous : votre contexte et vos permissions seront revalides par le serveur a la reconnexion.</p>
+      <div class="form-actions"><button class="btn btn-primary" onclick="return showScreen('screen-m00-ui-01')">Se reconnecter</button><button class="btn btn-ghost" onclick="return showScreen('screen-m00-ui-01')">Retour a l'accueil</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- M00-UI-14 Service indisponible -->
+<section class="screen" id="screen-m00-ui-14" aria-labelledby="t14">
+  <div class="view">
+    <div class="card state-box">
+      <div class="icon">&#9888;</div>
+      <h3>Service temporairement indisponible</h3>
+      <p>Le service est momentanément inaccessible. Aucune trace technique n'affichee et aucune nouvelle execution automatique n'est lancee.</p>
+      <div id="svcLoading" class="loading-box" style="display:none"><div class="skeleton h"></div><div class="skeleton l"></div><div class="skeleton l"></div></div>
+      <div id="svcNotice" class="notice" style="display:none;margin-top:10px"></div>
+      <div class="form-actions"><button class="btn btn-primary" id="btnRetry">Reessayer</button><button class="btn btn-ghost" onclick="return alert('Centre d'assistant simule : support@techboutique.mg')">Contacter l'assistance</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Pied de page : composants partages et critères de recette -->
+<div class="screens" style="border-top:1px solid var(--border);margin-top:30px;padding-top:24px">
+  <h3 style="font-size:13px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px">Composants partages utilises</h3>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px;margin-bottom:18px">
+    <span class="chip chip--blue">AuthCard</span> <span class="chip chip--blue">AppShell</span> <span class="chip chip--blue">ContextSwitcher</span> <span class="chip chip--blue">StatusNotice</span> <span class="chip chip--blue">SessionCard</span> <span class="chip chip--blue">AccessibleModal</span> <span class="chip chip--blue">ErrorState</span> <span class="chip chip--blue">LoadingSkeleton</span>
+  </div>
+  <h3 style="font-size:13px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px">Critères de recette</h3>
+  <ol style="font-size:12.5px;color:var(--muted);line-height:1.7;padding-left:18px">
+    <li>Les 14 vues (M00-UI-01 a M00-UI-14) sont identifiantes et accessibles depuis la navigation du prototype.</li>
+    <li>Les variantes bureau et appli restent lisibles (bascule en haut a droite, colonnes uniques et cibles tactiles en appli).</li>
+    <li>Aucun contexte non autorise ne peut etre choisi : les contextes suspendus sont restreints/desactives.</li>
+    <li>Une boutique suspendue ne presente aucune action commerciale.</li>
+    <li>Les etats d'erreur ne divulguent aucun secret ni detail technique.</li>
+    <li>Les formulaires, confirmations et parcours seront connectes aux API lors de l'implementation.</li>
+  </ol>
+  <p class="small" style="margin-top:10px">Limites du prototype : les boutons de demonstration changent uniquement la vue ou affichent une notification fictive. Aucune authentification, recupération de compte, paiement, revoque ou modification reelle n'est effectuee.</p>
+</div>
+</div> <!-- #screens -->
+</div> <!-- .shell-main -->
+</div> <!-- .app -->
+<script>
+const SUB={
+ 'screen-m00-ui-01':{t:'Connexion',s:'M00-UI-01 · Gabarit : Public / authentification'},
+ 'screen-m00-ui-02':{t:'Premiere connexion / invitation',s:'M00-UI-02 · Gabarit : Public / authentification'},
+ 'screen-m00-ui-03':{t:'Mot de passe oublie',s:'M00-UI-03 · Gabarit : Public / authentification'},
+ 'screen-m00-ui-04':{t:'Reinitialiser le mot de passe',s:'M00-UI-04 · Gabarit : Public / authentification'},
+ 'screen-m00-ui-05':{t:'Verification MFA',s:'M00-UI-05 · Gabarit : Public / authentification'},
+ 'screen-m00-ui-06':{t:'Selection du contexte',s:'M00-UI-06 · Gabarit : Connecte / contexte'},
+ 'screen-m00-ui-07':{t:'Changer de contexte',s:'M00-UI-07 · Gabarit : Connecte / contexte'},
+ 'screen-m00-ui-08':{t:'Mon profil',s:'M00-UI-08 · Gabarit : Connecte / contexte'},
+ 'screen-m00-ui-09':{t:'Preferences',s:'M00-UI-09 · Gabarit : Connecte / contexte'},
+ 'screen-m00-ui-10':{t:'Securite et sessions',s:'M00-UI-10 · Gabarit : Connecte / contexte'},
+ 'screen-m00-ui-11':{t:'Acces refuse / compte verrouille',s:'M00-UI-11 · Etat d\'acces / restriction'},
+ 'screen-m00-ui-12':{t:'Boutique suspendue',s:'M00-UI-12 · Etat d\'acces / restriction'},
+ 'screen-m00-ui-13':{t:'Session expiree',s:'M00-UI-13 · Etat d\'acces / restriction'},
+ 'screen-m00-ui-14':{t:'Service indisponible',s:'M00-UI-14 · Etat d\'acces / restriction'}
+};
+const PUBLIC=['screen-m00-ui-01','screen-m00-ui-02','screen-m00-ui-03','screen-m00-ui-04','screen-m00-ui-05'];
+function setMode(m,ev){document.body.className='mode-'+m;document.querySelectorAll('.segmented button').forEach(b=>b.classList.remove('active'));if(ev&&ev.currentTarget)ev.currentTarget.classList.add('active');localStorage.setItem('tb:m00-ui-mode',m);notify('Variante d affichage : '+(m==='bureau'?'Bureau':'Appli'));}
+function toggleNav(){document.getElementById('shellNav').classList.toggle('open');}
+function notify(msg){const t=document.getElementById('toast');if(!t){const d=document.createElement('div');d.id='toast';d.className='toast';document.body.appendChild(d);}const tt=document.getElementById('toast');tt.innerHTML='<div class="toast-msg">'+msg+'</div>';tt.style.display='block';setTimeout(()=>{tt.style.display='none';},2500);}
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('screen--active'));
+  const el=document.getElementById(id);if(!el)return false;el.classList.add('screen--active');
+  document.querySelectorAll('.nav-link').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+id));
+  const info=SUB[id];if(info){document.getElementById('shellTitle').textContent=info.t;document.getElementById('shellSub').textContent=info.s;}
+  const pub=PUBLIC.includes(id);document.getElementById('ctxChip').style.display=pub?'none':'flex';document.getElementById('btnDisconnect').style.display=pub?'inline-flex':'none';
+  closeModal();document.getElementById('shellNav').classList.remove('open');window.scrollTo(0,0);
+  setTimeout(()=>{const f=el.querySelector('button,input,select,textarea,[href]');if(f)f.focus();},50);return false;
+}
+function openModal(id){document.getElementById(id).classList.add('open');document.getElementById(id).setAttribute('aria-hidden','false');}
+function closeModal(){document.querySelectorAll('.modal-overlay').forEach(o=>{o.classList.remove('open');o.setAttribute('aria-hidden','true');});}
+window.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+function sim(btn,noticeId,success,cb){const b=document.getElementById(btn);const n=document.getElementById(noticeId);b.disabled=true;const old=b.textContent;b.textContent='Chargement…';setTimeout(()=>{b.disabled=false;b.textContent=old;n.style.display='flex';if(success)notify('Operation terminee (simulation)');if(cb)cb();},1100);return false;}
+function handleLogin(e){e.preventDefault();document.getElementById('loginNotice').style.display='none';sim('btnLogin','loginNotice',false);return false;}
+function handleInvite(e){e.preventDefault();document.getElementById('inviteNotice').style.display='none';document.getElementById('inviteRefusal').style.display='none';sim('btnInvite','inviteNotice',true);return false;}
+function handleRefuseInvite(){document.getElementById('inviteRefusal').style.display='flex';notify('Invitation refusee (simulation)');return false;}
+function handleForgot(e){e.preventDefault();document.getElementById('forgotNotice').style.display='flex';sim('btnForgot','forgotNotice',false);return false;}
+function handleReset(e){e.preventDefault();document.getElementById('resetNotice').style.display='flex';sim('btnReset','resetNotice',true);return false;}
+let mfaAttempts=0;function handleMfa(e){e.preventDefault();const code=document.getElementById('mfaCode').value;const n=document.getElementById('mfaNotice');const s=document.getElementById('mfaSuccess');const a=document.getElementById('mfaAttempts');n.style.display='none';s.style.display='none';if(code==='123456'){s.style.display='flex';notify('Code verifie (simulation)');}else{mfaAttempts++;a.textContent='Tentative '+mfaAttempts+'/3. Code invalide.';n.style.display='flex';if(mfaAttempts>=3){document.getElementById('btnMfa').disabled=true;a.textContent+=' — tentatives limitees.';}}return false;}
+function handleMfaOther(){notify('Secours : un code a ete envoye a l adresse de recuperation (simulation)');return false;}
+function chooseContext(){const sel=document.querySelector('#screen-m00-ui-06 .ctx-item.selected .label');const n=document.getElementById('ctxNotice');const r=document.getElementById('ctxRefusal');n.style.display='none';r.style.display='none';if(sel&&sel.textContent.indexOf('Fianarantsoa')<0){document.getElementById('ctxLabel').textContent=sel.textContent;document.getElementById('ctxChip').style.display='flex';n.style.display='flex';notify('Contexte applique (simulation)');}else{r.style.display='flex';notify('Selection restreinte (simulation)');}return false;}
+document.getElementById('ctxSearch').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#ctxList .ctx-item').forEach(it=>{it.style.display=it.textContent.toLowerCase().indexOf(q)<0?'none':'flex';});});
+function handleProfile(e){e.preventDefault();document.getElementById('profileNotice').style.display='flex';sim('btnProfile','profileNotice',true);return false;}
+function handleVerify(){document.getElementById('modalVerify').classList.remove('open');notify('Coordonnees verifiees (simulation)');return false;}
+function handlePrefs(e){e.preventDefault();document.getElementById('prefsNotice').style.display='flex';sim('btnPrefs','prefsNotice',true);return false;}
+function resetPrefs(){document.getElementById('prefLang').selectedIndex=0;document.getElementById('prefTz').selectedIndex=0;document.getElementById('prefDate').selectedIndex=0;notify('Valeurs par defaut restaurees (simulation)');return false;}
+function revokeSession(btn){const card=btn.closest('.session-card');card.remove();document.getElementById('sessionsNotice').style.display='flex';notify('Session revoquee (simulation)');return false;}
+function handleRevokeAll(){closeModal();document.getElementById('sessionsList').innerHTML='<div class="empty-box">Aucune autre session active.</div>';document.getElementById('sessionsNotice').style.display='flex';notify('Tous les appareils ont ete deconnectes (simulation)');return false;}
+document.getElementById('btnRetry').addEventListener('click',()=>{const load=document.getElementById('svcLoading');const n=document.getElementById('svcNotice');load.style.display='flex';n.style.display='none';setTimeout(()=>{load.style.display='none';const ok=Math.random()>0.4;n.className=ok?'notice notice--success':'notice notice--error';n.style.display='flex';n.innerHTML='<span class="dot">&#'+(ok?'10004;':'9888;')+'</span><div>'+(ok?'Service retabli.':'Le service reste indisponible. Veuillez reessayer plus tard (simulation).')+'</div>';notify(ok?'Service retabli (simulation)':'Service indisponible (simulation)');},1400);});
+setMode(localStorage.getItem('tb:m00-ui-mode')||'bureau');
+</script>
+</body>
+</html>

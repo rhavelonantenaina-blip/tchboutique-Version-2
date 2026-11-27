@@ -179,6 +179,9 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
     seconds: number;
   } | null>(null);
 
+  // Guest view selector: 'auth' (connexion) vs 'order' (suivi commande invité)
+  const [guestView, setGuestView] = useState<'auth' | 'order'>('auth');
+
   // Return / SAV / Dispute modal inline
   const [returnOrderTarget, setReturnOrderTarget] = useState<Order | null>(null);
   const [afterSalesType, setAfterSalesType] = useState<'return' | 'exchange' | 'repair' | 'dispute'>('return');
@@ -589,209 +592,250 @@ export const ClientAccountView: React.FC<ClientAccountViewProps> = ({
       ? [lookedUpOrder, ...recentOrders.filter((o) => o.id !== lookedUpOrder.id)]
       : recentOrders;
 
+    // Sélecteur distinct entre Connexion et Suivi de commande invité
+    const initialGuestView = (initialTab as AccountTab) === 'orders' ? 'order' : 'auth';
+    useEffect(() => {
+      setGuestView(initialGuestView);
+    }, [initialGuestView]);
+
     return (
       <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-3 py-8 sm:px-6 lg:px-8">
         <div className="tb-dash-shell mx-auto max-w-6xl p-5 sm:p-8">
+          {/* Sélecteur de section : Connexion vs Suivi de commande */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
+            <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] p-1">
+              <button
+                type="button"
+                onClick={() => setGuestView('auth')}
+                className={`rounded-lg px-5 py-2 text-xs font-semibold transition-all ${
+                  guestView === 'auth'
+                    ? 'tb-dash-pill-active text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#0A2540] hover:bg-white'
+                }`}
+              >
+                Connexion / Compte
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuestView('order')}
+                className={`rounded-lg px-5 py-2 text-xs font-semibold transition-all ${
+                  guestView === 'order'
+                    ? 'tb-dash-pill-active text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#0A2540] hover:bg-white'
+                }`}
+              >
+                Suivre ma commande
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 self-center sm:self-auto">
+              Déjà client ? Connectez-vous. Sans compte, suivez votre colis avec votre numéro de commande.
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-            {/* Client Auth Box */}
-            <div className="lg:col-span-6">
-              <div className="tb-dash-card p-6 sm:p-8">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#3B6AF7]">
-                  <Shield className="h-4 w-4" />
-                  Espace Client Sécurisé TechBoutique
-                </div>
-                <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540]">
-                  {authMode === 'login'
-                    ? 'Connexion à votre compte'
-                    : authMode === 'register'
-                      ? 'Créer un compte client'
-                      : 'Réinitialiser votre mot de passe'}
-                </h1>
-
-                <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-full bg-[#F3F6FB] p-1 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setAuthError(null);
-                    }}
-                    className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'login' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
-                  >
-                    Connexion
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('register');
-                      setAuthError(null);
-                    }}
-                    className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'register' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
-                  >
-                    Inscription
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('reset');
-                      setAuthError(null);
-                    }}
-                    className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'reset' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
-                  >
-                    Mot de passe oublié
-                  </button>
-                </div>
-
-                {authError && (
-                  <div className="mt-4 rounded-2xl border border-[#DC2626]/30 bg-red-50 px-4 py-3 text-xs font-medium text-[#DC2626]">
-                    {authError}
+            {/* Section Connexion */}
+            {guestView === 'auth' && (
+              <div className="lg:col-span-8">
+                <div className="tb-dash-card p-6 sm:p-8">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#3B6AF7]">
+                    <Shield className="h-4 w-4" />
+                    Espace Client Sécurisé TechBoutique
                   </div>
-                )}
-                {authMessage && (
-                  <div className="mt-4 rounded-2xl border border-[#16A34A]/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-[#16A34A]">
-                    {authMessage}
-                  </div>
-                )}
+                  <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540]">
+                    {authMode === 'login'
+                      ? 'Connexion à votre compte'
+                      : authMode === 'register'
+                        ? 'Créer un compte client'
+                        : 'Réinitialiser votre mot de passe'}
+                  </h1>
 
-                {authMode === 'login' && (
-                  <form onSubmit={handleLogin} className="mt-5 space-y-3">
-                    <input
-                      type="text"
-                      placeholder="Email ou numéro de téléphone (+261...)"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      required
-                      autoComplete="username"
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="password"
-                      placeholder="Mot de passe"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                      autoComplete="current-password"
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
+                  <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-full bg-[#F3F6FB] p-1 text-xs font-semibold">
                     <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold"
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthError(null);
+                      }}
+                      className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'login' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
                     >
-                      {authLoading ? 'Connexion...' : 'Se connecter'}
+                      Connexion
                     </button>
-                  </form>
-                )}
-
-                {authMode === 'register' && (
-                  <form onSubmit={handleRegister} className="mt-5 space-y-3">
-                    <input
-                      type="text"
-                      placeholder="Nom complet *"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      required
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="email"
-                      placeholder="Adresse email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="tel"
-                      placeholder="Téléphone mobile (+261...)"
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="password"
-                      placeholder="Mot de passe sécurisé (8 caractères min.) *"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                      minLength={8}
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <button type="submit" disabled={authLoading} className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold">
-                      Créer mon compte client
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setAuthError(null);
+                      }}
+                      className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'register' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
+                    >
+                      Inscription
                     </button>
-                  </form>
-                )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('reset');
+                        setAuthError(null);
+                      }}
+                      className={`rounded-full px-4 py-1.5 transition-all ${authMode === 'reset' ? 'tb-dash-pill-active' : 'text-slate-600 hover:text-[#0A2540]'}`}
+                    >
+                      Mot de passe oublié
+                    </button>
+                  </div>
 
-                {authMode === 'reset' && (
-                  <form onSubmit={handleResetPassword} className="mt-5 space-y-3">
-                    <input
-                      type="text"
-                      placeholder="Email ou téléphone du compte"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      required
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Code reçu (laisser vide pour demander un code)"
-                      value={resetCode}
-                      onChange={(e) => setResetCode(e.target.value)}
-                      className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                    {resetCode && (
+                  {authError && (
+                    <div className="mt-4 rounded-2xl border border-[#DC2626]/30 bg-red-50 px-4 py-3 text-xs font-medium text-[#DC2626]">
+                      {authError}
+                    </div>
+                  )}
+                  {authMessage && (
+                    <div className="mt-4 rounded-2xl border border-[#16A34A]/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-[#16A34A]">
+                      {authMessage}
+                    </div>
+                  )}
+
+                  {authMode === 'login' && (
+                    <form onSubmit={handleLogin} className="mt-5 space-y-3">
+                      <input
+                        type="text"
+                        placeholder="Email ou numéro de téléphone (+261...)"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        required
+                        autoComplete="username"
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
                       <input
                         type="password"
-                        placeholder="Nouveau mot de passe (8 car. min.)"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Mot de passe"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        autoComplete="current-password"
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={authLoading}
+                        className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold"
+                      >
+                        {authLoading ? 'Connexion...' : 'Se connecter'}
+                      </button>
+                    </form>
+                  )}
+
+                  {authMode === 'register' && (
+                    <form onSubmit={handleRegister} className="mt-5 space-y-3">
+                      <input
+                        type="text"
+                        placeholder="Nom complet *"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        required
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="email"
+                        placeholder="Adresse email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="tel"
+                        placeholder="Téléphone mobile (+261...)"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="password"
+                        placeholder="Mot de passe sécurisé (8 caractères min.) *"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
                         required
                         minLength={8}
                         className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
                       />
-                    )}
-                    <button type="submit" className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold">
-                      {resetCode ? 'Valider le nouveau mot de passe' : 'Envoyer le code de réinitialisation'}
+                      <button type="submit" disabled={authLoading} className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold">
+                        Créer mon compte client
+                      </button>
+                    </form>
+                  )}
+
+                  {authMode === 'reset' && (
+                    <form onSubmit={handleResetPassword} className="mt-5 space-y-3">
+                      <input
+                        type="text"
+                        placeholder="Email ou téléphone du compte"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        required
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Code reçu (laisser vide pour demander un code)"
+                        value={resetCode}
+                        onChange={(e) => setResetCode(e.target.value)}
+                        className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                      {resetCode && (
+                        <input
+                          type="password"
+                          placeholder="Nouveau mot de passe (8 car. min.)"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          required
+                          minLength={8}
+                          className="w-full rounded-2xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-2.5 text-sm focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                        />
+                      )}
+                      <button type="submit" className="tb-dash-pill-active w-full py-2.5 text-sm font-semibold">
+                        {resetCode ? 'Valider le nouveau mot de passe' : 'Envoyer le code de réinitialisation'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Section Suivi de commande invité */}
+            {guestView === 'order' && (
+              <div className="lg:col-span-8">
+                <div className="tb-dash-card p-6 sm:p-7">
+                  <h2 className="font-display text-lg font-bold text-[#0A2540]">Suivre une commande sans compte</h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Saisissez votre numéro (ex : CMD-1001 pour suivre le livreur sur la carte, ou CMD-1000).
+                  </p>
+                  <form onSubmit={handleLookup} className="mt-4 flex gap-2">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute top-2.5 left-3.5 h-4 w-4 text-[#3B6AF7]" />
+                      <input
+                        type="text"
+                        value={lookupNumber}
+                        onChange={(e) => setLookupNumber(e.target.value)}
+                        placeholder="N° commande (ex: CMD-1001)"
+                        className="w-full rounded-full border border-[#E2E8F0] bg-[#FAFBFD] py-2 pr-4 pl-10 font-mono text-xs uppercase focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <button type="submit" className="tb-dash-pill-active px-5 py-2 text-xs font-semibold">
+                      Suivre
                     </button>
                   </form>
-                )}
-              </div>
-            </div>
+                  {lookupError && <p className="mt-3 text-xs font-medium text-[#DC2626]">{lookupError}</p>}
+                </div>
 
-            {/* Guest Order Tracking */}
-            <div className="lg:col-span-6 space-y-5">
-              <div className="tb-dash-card p-6 sm:p-7">
-                <h2 className="font-display text-lg font-bold text-[#0A2540]">Suivre une commande sans compte</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Saisissez votre numéro (ex : CMD-1001 pour suivre le livreur sur la carte, ou CMD-1000).
-                </p>
-                <form onSubmit={handleLookup} className="mt-4 flex gap-2">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute top-2.5 left-3.5 h-4 w-4 text-[#3B6AF7]" />
-                    <input
-                      type="text"
-                      value={lookupNumber}
-                      onChange={(e) => setLookupNumber(e.target.value)}
-                      placeholder="N° commande (ex: CMD-1001)"
-                      className="w-full rounded-full border border-[#E2E8F0] bg-[#FAFBFD] py-2 pr-4 pl-10 font-mono text-xs uppercase focus:border-[#3B6AF7] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <button type="submit" className="tb-dash-pill-active px-5 py-2 text-xs font-semibold">
-                    Suivre
-                  </button>
-                </form>
-                {lookupError && <p className="mt-3 text-xs font-medium text-[#DC2626]">{lookupError}</p>}
+                {guestOrders.map((order) => {
+                  const isShipped = order.status === 'ready' || (order.status as string) === 'expédiée';
+                  return (
+                    <div key={order.id} className="mt-6 space-y-4">
+                      <DeliveryProgressionCard orders={[order]} compact />
+                      {isShipped && <LiveDeliveryMap order={order} isAuthenticated={false} />}
+                    </div>
+                  );
+                })}
               </div>
-
-              {guestOrders.map((order) => {
-                const isShipped = order.status === 'ready' || (order.status as string) === 'expédiée';
-                return (
-                  <div key={order.id} className="space-y-4">
-                    <DeliveryProgressionCard orders={[order]} compact />
-                    {isShipped && <LiveDeliveryMap order={order} isAuthenticated={false} />}
-                  </div>
-                );
-              })}
-            </div>
+            )}
           </div>
 
           <div className="mt-8">

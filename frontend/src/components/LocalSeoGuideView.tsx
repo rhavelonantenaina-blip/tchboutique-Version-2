@@ -87,7 +87,7 @@ export const LocalSeoGuideView: React.FC<LocalSeoGuideViewProps> = ({
 
   if (mode === 'guides') {
     return (
-      <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+      <div className="w-full px-4 py-8 sm:px-6 lg:px-12 space-y-8">
         <div className="rounded-2xl bg-[#061A2C] p-8 text-white">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FACC15]">
             <BookOpen className="h-4 w-4" />
@@ -169,7 +169,7 @@ export const LocalSeoGuideView: React.FC<LocalSeoGuideViewProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+    <div className="w-full px-4 py-8 sm:px-6 lg:px-12 space-y-8">
       <div className="rounded-2xl bg-gradient-to-r from-[#061A2C] to-[#2563EB] p-8 text-white">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FACC15]">
           <MapPin className="h-4 w-4" />

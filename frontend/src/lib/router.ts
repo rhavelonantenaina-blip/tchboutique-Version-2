@@ -24,10 +24,15 @@ export type AppRoute =
   | { view: 'favorites' }
   | { view: 'orders' }
   | { view: 'account'; tab?: string }
+  | { view: 'suivi' }
+  | { view: 'security' }
   | { view: 'compare' }
   | { view: 'help' }
   | { view: 'pos' }
-  | { view: 'admin'; section?: string };
+  | { view: 'pricing' }
+  | { view: 'login' }
+  | { view: 'admin'; section?: string }
+  | { view: 'superadmin'; section?: string };
 
 export function parseRoute(pathname: string, search: string): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -49,6 +54,8 @@ export function parseRoute(pathname: string, search: string): AppRoute {
     return { view: 'local_city', citySlug: decodeURIComponent(cleanPath.slice('/acheter-a/'.length)) };
   }
   if (cleanPath === '/compte') return { view: 'account', tab: params.get('tab') || undefined };
+  if (cleanPath === '/suivi') return { view: 'suivi' };
+  if (cleanPath === '/compte/securite') return { view: 'security' };
   if (cleanPath === '/commandes') return { view: 'orders' };
   if (cleanPath === '/favoris') return { view: 'favorites' };
   if (cleanPath === '/comparateur') return { view: 'compare' };
@@ -60,6 +67,13 @@ export function parseRoute(pathname: string, search: string): AppRoute {
   if (cleanPath.startsWith('/admin/')) {
     return { view: 'admin', section: cleanPath.slice('/admin/'.length) || 'dashboard' };
   }
+  if (cleanPath === '/superadmin') return { view: 'superadmin', section: 'dashboard' };
+  if (cleanPath.startsWith('/superadmin/')) {
+    return { view: 'superadmin', section: cleanPath.slice('/superadmin/'.length) || 'dashboard' };
+  }
+  if (cleanPath === '/caissier') return { view: 'pos' };
+  if (cleanPath === '/tarifs') return { view: 'pricing' };
+  if (cleanPath === '/login') return { view: 'login' };
   if (cleanPath.startsWith('/boutique/')) {
     return { view: 'store', slug: decodeURIComponent(cleanPath.slice('/boutique/'.length)) };
   }

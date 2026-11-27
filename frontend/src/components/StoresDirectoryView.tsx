@@ -199,7 +199,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 lg:px-8">
+    <div className="w-full px-4 py-8 sm:px-6 lg:px-12">
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#0A2540]">Annuaire des boutiques TechBoutique</h1>

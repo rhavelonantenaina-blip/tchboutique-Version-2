@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BadgeCheck,
   Building2,
   Check,
   ChevronLeft,
@@ -16,8 +17,10 @@ import {
   Package,
   Percent,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
   Star,
   Store as StoreIcon,
@@ -31,6 +34,7 @@ import {
   getEffectiveCategoryAttributes,
   searchCatalog,
 } from '../../../shared/rules.ts';
+import { useRevealOnScroll } from '../lib/useReveal.ts';
 import type {
   CatalogSnapshot,
   Category,
@@ -143,6 +147,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   onNavigate,
   onAddToCart,
 }) => {
+  useRevealOnScroll([activeView, snapshot.products.length, snapshot.categories.length]);
   const [queryInput, setQueryInput] = useState<string>(() =>
     activeView === 'search' && routeSlug ? routeSlug.replace(/-/g, ' ') : '',
   );
@@ -260,6 +265,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       hideOutOfStock: snapshot.settings.hideOutOfStock,
     }).items;
   }, [snapshot, queryInput, selectedHeroStore]);
+
+  // Category suggestions while typing (Alibaba-style)
+  const categorySuggestions = useMemo(() => {
+    const q = queryInput.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return snapshot.categories
+      .filter((c) => c.status === 'active' && c.name.toLowerCase().includes(q))
+      .sort((a, b) => a.order - b.order)
+      .slice(0, 4);
+  }, [snapshot.categories, queryInput]);
 
   // Curated homepage shelves
   const promoItems = useMemo(
@@ -475,8 +490,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     return (
       <div className="bg-white text-[#0A2540] dark:bg-slate-950 dark:text-slate-100">
         {/* SECTION 1 — EDITORIAL HERO SHOWCASE + INTEGRATED SEARCH + TRUST BAR */}
-        <div className="mx-auto max-w-[1400px] px-4 pt-6 pb-8 sm:px-6 lg:px-8">
-          <section className="relative overflow-hidden rounded-2xl bg-[#0A2540]">
+        <div className="w-full px-4 pt-6 pb-8 sm:px-6 lg:px-12">
+          <section className="tb-reveal relative overflow-hidden rounded-2xl bg-[#0A2540]">
             <div className="relative min-h-[380px] sm:min-h-[440px] lg:min-h-[480px]">
               <img
                 src={activeSlide.image}
@@ -587,7 +602,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
             {searchFocused && (suggestions.length > 0 || (queryInput.trim() === '' && searchHistory.length > 0)) && (
               <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3 text-[#0A2540] shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                {queryInput.trim().length >= 2 && suggestions.length > 0 ? (
+                {queryInput.trim().length >= 2 && (suggestions.length > 0 || categorySuggestions.length > 0) ? (
                   <div className="space-y-1">
                     <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Suggestions instantanées
@@ -613,6 +628,36 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                         </span>
                       </button>
                     ))}
+                    {categorySuggestions.length > 0 && (
+                      <div className="border-t border-slate-100 pt-1 dark:border-slate-800">
+                        <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Catégories
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 px-2 pb-1">
+                          {categorySuggestions.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={() => onNavigate(buildSearchUrl({ categorySlug: c.slug }))}
+                              className="rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] dark:bg-blue-950/50 dark:text-blue-300"
+                            >
+                              {c.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onMouseDown={() => {
+                        saveSearchTerm(queryInput);
+                        onNavigate(buildSearchUrl({ query: queryInput }));
+                      }}
+                      className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg bg-[#0A2540] px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-[#2563EB] dark:bg-[#2563EB]"
+                    >
+                      Voir tous les résultats pour « {queryInput.trim()} »
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -661,7 +706,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         </div>
 
         {/* SECTION 2 — TABBED STUDIO COLLECTION SHOWCASE (MIXTAS-STYLE) + CATEGORIES */}
-        <section className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-8">
+        <section className="w-full px-4 py-10 sm:px-6 lg:px-12">
           <div className="text-center">
             <h2 className="font-display text-2xl font-bold tracking-tight text-[#0A2540] dark:text-white sm:text-3xl">
               Nouveautés &amp; Sélections
@@ -811,7 +856,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
         {/* SECTION 3 — DEEP MIDNIGHT NAVY "OFFRES DU JOUR" BAND (SHOPIO-INSPIRED) */}
         <section className="bg-[#061A2C] py-14 text-white dark:bg-[#071124]">
-          <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
+          <div className="w-full px-4 sm:px-6 lg:px-12">
             <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-3">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#FACC15]">
@@ -858,7 +903,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         </section>
 
         {/* SECTION 4 — ASYMMETRIC EDITORIAL COLLECTIONS + VERIFIED STORES & B2B */}
-        <section className="mx-auto max-w-[1400px] px-4 py-14 sm:px-6 lg:px-8 space-y-14">
+        <section className="w-full px-4 py-14 sm:px-6 lg:px-12 space-y-14">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Tall Left Editorial Card */}
             <div className="relative flex min-h-[380px] flex-col justify-end overflow-hidden rounded-2xl bg-[#0A2540] p-7 text-white lg:col-span-5">
@@ -1058,7 +1103,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     <div className="bg-[#FAFAFC] text-[#18181B] dark:bg-slate-950 dark:text-slate-100">
       {/* Electric Violet Curved Top Header (SHOPIN-Inspired) */}
       <div className="rounded-b-[32px] bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#6366F1] pt-7 pb-20 text-white shadow-[0_14px_38px_rgba(109,40,217,0.22)] dark:from-[#2E1065] dark:via-[#4C1D95] dark:to-[#1E1B4B]">
-        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-12">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-violet-200">
@@ -1141,7 +1186,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       </div>
 
       {/* Floating White Spotlight Product Card + 4 Pastel Quick-Action Tiles */}
-      <div className="mx-auto max-w-[1320px] px-4 pb-10 sm:px-6 lg:px-8">
+      <div className="w-full px-4 pb-10 sm:px-6 lg:px-12">
         {activeView !== 'favorites' && activeSpotlight && (
           <div className="relative z-10 -mt-12 mb-8">
             <div className="rounded-[24px] border border-slate-100 bg-white p-5 shadow-[0_18px_40px_rgba(109,40,217,0.12)] dark:border-slate-800 dark:bg-slate-900 sm:p-6">
@@ -1361,7 +1406,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             ))}
           </div>
 
-          <div className="rounded-[22px] border border-slate-200/80 bg-white p-4 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-3">
+          <div className="rounded-[22px] border border-slate-200/80 bg-white/95 p-4 text-xs shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 space-y-3 lg:sticky lg:top-20 z-30">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <select
@@ -2056,6 +2101,37 @@ const ProductCard: React.FC<{
           {store.name} · {store.city}
         </p>
 
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-medium">
+          <span className="inline-flex items-center gap-1 rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[#1D4ED8] dark:bg-blue-950/50 dark:text-blue-300">
+            <BadgeCheck className="h-3 w-3" />
+            Boutique vérifiée
+          </span>
+          {typeof product.salesCount === 'number' && product.salesCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <ShoppingCart className="h-3 w-3" />
+              {product.salesCount} vendus
+            </span>
+          )}
+          {product.deliveryEstimate && (
+            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <Truck className="h-3 w-3" />
+              {product.deliveryEstimate}
+            </span>
+          )}
+          {product.returnPolicy && (
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <RotateCcw className="h-3 w-3" />
+              Retour
+            </span>
+          )}
+          {product.warranty && (
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <ShieldCheck className="h-3 w-3" />
+              Garantie
+            </span>
+          )}
+        </div>
+
         <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
           <div>
             <div className="flex items-baseline gap-2">
@@ -2141,6 +2217,22 @@ const ProductListRow: React.FC<{
             <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
             {rating.toFixed(1)} ({reviewCount})
           </span>
+          <span className="inline-flex items-center gap-1 rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8] dark:bg-blue-950/50 dark:text-blue-300">
+            <BadgeCheck className="h-3 w-3" />
+            Vérifiée
+          </span>
+          {typeof product.salesCount === 'number' && product.salesCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <ShoppingCart className="h-3 w-3" />
+              {product.salesCount} vendus
+            </span>
+          )}
+          {product.deliveryEstimate && (
+            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <Truck className="h-3 w-3" />
+              {product.deliveryEstimate}
+            </span>
+          )}
         </div>
         <button
           type="button"

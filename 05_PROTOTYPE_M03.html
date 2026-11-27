@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TechBoutique — M03 Abonnements SaaS</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root { --navy: #0A2540; --blue: #3B66F5; --bg: #F1F5F9; --white: #fff; --gray: #64748B; --border: #E2E8F0; --green: #16A34A; --yellow: #F59E0B; --red: #DC2626; --purple: #6D28D9; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--navy); }
+.app { display: flex; min-height: 100vh; }
+.sidebar { width: 240px; background: var(--navy); color: var(--white); padding: 20px 0; position: fixed; height: 100vh; overflow-y: auto; }
+.sidebar .logo { padding: 0 20px 20px; font-size: 18px; font-weight: 800; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 10px; }
+.sidebar .logo span { color: #FACC15; }
+.sidebar nav { padding: 0 10px; }
+.sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: rgba(255,255,255,0.7); text-decoration: none; border-radius: 8px; font-size: 13px; transition: all 0.2s; }
+.sidebar nav a:hover, .sidebar nav a.active { background: rgba(59,101,245,0.3); color: var(--white); }
+.main { flex: 1; margin-left: 240px; padding: 24px; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.header h1 { font-size: 24px; font-weight: 700; }
+.header .role-select { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; background: var(--white); }
+.card { background: var(--white); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 20px; }
+.card h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.stat { background: var(--white); border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.stat .label { font-size: 11px; color: var(--gray); text-transform: uppercase; font-weight: 600; }
+.stat .value { font-size: 28px; font-weight: 800; margin-top: 4px; }
+.stat.green .value { color: var(--green); }
+.stat.yellow .value { color: var(--yellow); }
+.stat.red .value { color: var(--red); }
+.stat.blue .value { color: var(--blue); }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; padding: 10px 12px; background: #F8FAFC; border-bottom: 2px solid var(--border); font-weight: 700; color: var(--gray); text-transform: uppercase; font-size: 10px; }
+td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; }
+.badge.green { background: #D1FAE5; color: var(--green); }
+.badge.yellow { background: #FEF3C7; color: #92400E; }
+.badge.red { background: #FEE2E2; color: var(--red); }
+.badge.gray { background: #F1F5F9; color: var(--gray); }
+.badge.blue { background: #DBEAFE; color: var(--blue); }
+.badge.purple { background: #EDE9FE; color: var(--purple); }
+.btn { padding: 8px 16px; border: none; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.btn-primary { background: var(--blue); color: var(--white); }
+.btn-primary:hover { background: #2563EB; }
+.btn-secondary { background: var(--white); color: var(--navy); border: 1px solid var(--border); }
+.btn-danger { background: var(--red); color: var(--white); }
+.plan-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 12px; transition: all 0.2s; }
+.plan-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+.plan-card .plan-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.plan-card .plan-name { font-size: 16px; font-weight: 700; }
+.plan-card .plan-price { font-size: 24px; font-weight: 800; color: var(--blue); }
+.plan-card .plan-features { font-size: 12px; color: var(--gray); }
+.plan-card .plan-features li { margin: 4px 0; }
+.progress-bar { height: 6px; background: #E2E8F0; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.progress-bar .fill { height: 100%; background: var(--blue); border-radius: 3px; }
+@media (max-width: 768px) {
+  .sidebar { width: 60px; }
+  .sidebar .logo span, .sidebar nav a span { display: none; }
+  .main { margin-left: 60px; padding: 12px; }
+  .stats { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Tech<span>Boutique</span></div>
+    <nav>
+      <a href="#" class="active" onclick="showScreen('dashboard')">📊 Tableau de bord</a>
+      <a href="#" onclick="showScreen('plans')">📋 Plans</a>
+      <a href="#" onclick="showScreen('create')">➕ Créer plan</a>
+      <a href="#" onclick="showScreen('versions')">🔄 Versions</a>
+      <a href="#" onclick="showScreen('pricing')">💰 Tarifs</a>
+      <a href="#" onclick="showScreen('promos')">🎁 Promotions</a>
+      <a href="#" onclick="showScreen('subs')">📝 Abonnements</a>
+      <a href="#" onclick="showScreen('detail')">📋 Détail abonnement</a>
+      <a href="#" onclick="showScreen('compare')">⚖️ Comparateur</a>
+      <a href="#" onclick="showScreen('subscribe')">🛒 Souscription</a>
+      <a href="#" onclick="showScreen('payment')">💳 Paiement</a>
+      <a href="#" onclick="showScreen('renew')">🔄 Renouvellement</a>
+      <a href="#" onclick="showScreen('invoices')">🧾 Factures</a>
+      <a href="#" onclick="showScreen('invoice-detail')">📄 Détail facture</a>
+      <a href="#" onclick="showScreen('payments')">💸 Paiements</a>
+      <a href="#" onclick="showScreen('overdue')">⚠️ Impayés</a>
+      <a href="#" onclick="showScreen('quotas')">📊 Quotas</a>
+      <a href="#" onclick="showScreen('consolidated')">🏢 Facturation consolidée</a>
+      <a href="#" onclick="showScreen('refunds')">↩️ Avoirs</a>
+      <a href="#" onclick="showScreen('reports')">📈 Rapports</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="header">
+      <h1 id="screen-title">Tableau de bord abonnements</h1>
+      <select class="role-select" onchange="changeRole(this.value)">
+        <option value="superadmin">Superadmin</option>
+        <option value="billing">Gestionnaire facturation</option>
+        <option value="admin">Admin boutique</option>
+        <option value="owner">Responsable exploitant</option>
+      </select>
+    </div>
+
+    <div id="screen-content">
+      <div class="stats">
+        <div class="stat green"><div class="label">Abonnements actifs</div><div class="value">42</div></div>
+        <div class="stat blue"><div class="label">Facturé (mois)</div><div class="value">2,450,000 Ar</div></div>
+        <div class="stat green"><div class="label">Encaissé</div><div class="value">2,180,000 Ar</div></div>
+        <div class="stat yellow"><div class="label">En attente</div><div class="value">270,000 Ar</div></div>
+        <div class="stat red"><div class="label">Impayés</div><div class="value">3</div></div>
+      </div>
+
+      <div class="card">
+        <h2>Abonnements récents</h2>
+        <table>
+          <thead><tr><th>Boutique</th><th>Plan</th><th>Mensualité</th><th>Statut</th><th>Renouvellement</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td>TechNova</td><td><span class="badge purple">Professionnel</span></td><td>39 000 Ar</td><td><span class="badge green">Actif</span></td><td>2026-12-01</td><td><button class="btn btn-secondary" onclick="showScreen('detail')">Voir</button></td></tr>
+            <tr><td>MadaTech</td><td><span class="badge blue">Essentiel</span></td><td>19 000 Ar</td><td><span class="badge yellow">En attente</span></td><td>2026-11-30</td><td><button class="btn btn-secondary" onclick="showScreen('detail')">Voir</button></td></tr>
+            <tr><td>Innov SARL</td><td><span class="badge purple">Entreprise</span></td><td>79 000 Ar</td><td><span class="badge red">Impayé</span></td><td>2026-10-15</td><td><button class="btn btn-secondary" onclick="showScreen('detail')">Voir</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Plans disponibles</h2>
+        <div class="plan-card">
+          <div class="plan-header">
+            <span class="plan-name">Essentiel</span>
+            <span class="plan-price">19 000 Ar<span style="font-size:12px;color:var(--gray)">/mois</span></span>
+          </div>
+          <ul class="plan-features">
+            <li>✓ 2 utilisateurs</li>
+            <li>✓ 500 produits</li>
+            <li>✓ Ventes sans quota</li>
+          </ul>
+        </div>
+        <div class="plan-card">
+          <div class="plan-header">
+            <span class="plan-name">Professionnel</span>
+            <span class="plan-price">39 000 Ar<span style="font-size:12px;color:var(--gray)">/mois</span></span>
+          </div>
+          <ul class="plan-features">
+            <li>✓ 5 utilisateurs</li>
+            <li>✓ 5 000 produits</li>
+            <li>✓ Achats fournisseurs</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+function showScreen(screen) {
+  const titles = {
+    dashboard: 'Tableau de bord abonnements', plans: 'Catalogue des plans', create: 'Créer un plan',
+    versions: 'Versions et quotas', pricing: 'Tarifs et fiscalité', promos: 'Promotions et essais',
+    subs: 'Abonnements', detail: 'Détail abonnement', compare: 'Comparateur', subscribe: 'Souscription',
+    payment: 'Paiement', renew: 'Renouvellement', invoices: 'Factures', 'invoice-detail': 'Détail facture',
+    payments: 'Paiements', overdue: 'Impayés', quotas: 'Quotas', consolidated: 'Facturation consolidée',
+    refunds: 'Avoirs', reports: 'Rapports'
+  };
+  document.getElementById('screen-title').textContent = titles[screen] || screen;
+  document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
+  event.target.closest('a').classList.add('active');
+}
+function changeRole(role) {
+  alert('Rôle changé: ' + role + ' (simulation)');
+}
+</script>
+</body>
+</html>

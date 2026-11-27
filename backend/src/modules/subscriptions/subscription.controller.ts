@@ -7,16 +7,22 @@ import { SubscriptionService } from './subscription.service.ts';
 const SubscriptionGuard = requireStaffPermissions('subscriptions.manage');
 
 @Controller('api/v1/subscriptions')
-@UseGuards(StaffAuthGuard, SubscriptionGuard)
 export class SubscriptionController {
   constructor(@Inject(SubscriptionService) private readonly subscriptions: SubscriptionService) {}
 
+  @Get('catalog')
+  catalog() {
+    return this.subscriptions.catalog();
+  }
+
   @Get()
+  @UseGuards(StaffAuthGuard, SubscriptionGuard)
   list(@Req() request: AuthenticatedRequest) {
     return this.subscriptions.list(request);
   }
 
   @Post()
+  @UseGuards(StaffAuthGuard, SubscriptionGuard)
   upsert(
     @Req() request: AuthenticatedRequest,
     @Body() body: {
@@ -24,8 +30,13 @@ export class SubscriptionController {
       storeId?: string;
       plan?: string;
       monthlyFee?: number;
+      annualFee?: number;
       status?: string;
       renewalDate?: string;
+      trialEndsAt?: string;
+      quotaUsers?: number;
+      quotaProducts?: number | null;
+      quotaSales?: number | null;
       billingNote?: string;
     },
     @Res() response: Response,

@@ -12,6 +12,7 @@ export class LegacyApiAdapter {
     ['/auth/login', new Set(['POST'])],
     ['/auth/logout', new Set(['POST'])],
     ['/auth/me', new Set(['GET'])],
+    ['/staff/catalog/summary', new Set(['GET'])],
     ['/public/cart/reserve', new Set(['POST'])],
     ['/public/orders', new Set(['POST'])],
     ['/public/payments', new Set(['POST'])],

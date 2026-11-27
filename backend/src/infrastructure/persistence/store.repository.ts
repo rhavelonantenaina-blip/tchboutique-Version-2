@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PublicStaffUser, StaffSessionRecord, StaffUser } from '../../../../shared/types.ts';
+import type { PublicStaffUser, PushSubscription, StaffSessionRecord, StaffUser } from '../../../../shared/types.ts';
 import { dbStore } from './techboutique.store.ts';
 
 /**
@@ -115,5 +115,89 @@ export class StoreRepository {
 
   upsertSubscription(actor: Parameters<typeof dbStore.upsertSubscription>[0], input: Parameters<typeof dbStore.upsertSubscription>[1]) {
     return dbStore.upsertSubscription(actor, input);
+  }
+
+  listMessagingContacts(actor: Parameters<typeof dbStore.listMessagingContacts>[0]) {
+    return dbStore.listMessagingContacts(actor);
+  }
+
+  getStaffConversation(actor: Parameters<typeof dbStore.getStaffConversation>[0], otherUserId: string) {
+    return dbStore.getStaffConversation(actor, otherUserId);
+  }
+
+  sendStaffMessage(actor: Parameters<typeof dbStore.sendStaffMessage>[0], input: Parameters<typeof dbStore.sendStaffMessage>[1]) {
+    return dbStore.sendStaffMessage(actor, input);
+  }
+
+  markStaffConversationRead(actor: Parameters<typeof dbStore.markStaffConversationRead>[0], otherUserId: string) {
+    return dbStore.markStaffConversationRead(actor, otherUserId);
+  }
+
+  getStaffMessagesSnapshot(actor: Parameters<typeof dbStore.getStaffMessagesSnapshot>[0]) {
+    return dbStore.getStaffMessagesSnapshot(actor);
+  }
+
+  listPushSubscriptions(actor: Parameters<typeof dbStore.listPushSubscriptions>[0]) {
+    return dbStore.listPushSubscriptions(actor);
+  }
+
+  subscribePush(
+    actor: Parameters<typeof dbStore.subscribePush>[0],
+    input: Parameters<typeof dbStore.subscribePush>[1],
+  ) {
+    return dbStore.subscribePush(actor, input);
+  }
+
+  unsubscribePush(actor: Parameters<typeof dbStore.unsubscribePush>[0], endpoint: string) {
+    return dbStore.unsubscribePush(actor, endpoint);
+  }
+
+  removePushSubscriptionByEndpoint(endpoint: string) {
+    return dbStore.removePushSubscriptionByEndpoint(endpoint);
+  }
+
+  getPushSubscriptionsForUser(staffUserId: string) {
+    return dbStore.getPushSubscriptionsForUser(staffUserId);
+  }
+
+  listMessengerConversationsForStaff(actor: Parameters<typeof dbStore.listMessengerConversationsForStaff>[0]) {
+    return dbStore.listMessengerConversationsForStaff(actor);
+  }
+
+  createMessengerConversation(
+    actor: Parameters<typeof dbStore.createMessengerConversation>[0],
+    input: Parameters<typeof dbStore.createMessengerConversation>[1],
+  ) {
+    return dbStore.createMessengerConversation(actor, input);
+  }
+
+  getMessengerMessages(
+    actor: Parameters<typeof dbStore.getMessengerMessages>[0],
+    conversationId: string,
+  ) {
+    return dbStore.getMessengerMessages(actor, conversationId);
+  }
+
+  postMessengerMessage(
+    actor: Parameters<typeof dbStore.postMessengerMessage>[0],
+    conversationId: string,
+    input: Parameters<typeof dbStore.postMessengerMessage>[2],
+  ) {
+    return dbStore.postMessengerMessage(actor, conversationId, input);
+  }
+
+  markMessengerConversationRead(
+    actor: Parameters<typeof dbStore.markMessengerConversationRead>[0],
+    conversationId: string,
+  ) {
+    return dbStore.markMessengerConversationRead(actor, conversationId);
+  }
+
+  listMessengerNotifications(actor: Parameters<typeof dbStore.listMessengerNotifications>[0]) {
+    return dbStore.listMessengerNotifications(actor);
+  }
+
+  unreadMessengerCount(actor: Parameters<typeof dbStore.unreadMessengerCount>[0]) {
+    return dbStore.unreadMessengerCount(actor);
   }
 }

@@ -60,7 +60,7 @@ test('subscriptions: only superadmin can create and manage', () => {
   // Admin cannot upsert.
   const denied = store.upsertSubscription(admin, {
     storeId: 'store-technova',
-    plan: 'pro',
+    plan: 'professionnel',
     status: 'active',
     renewalDate: '2027-01-01',
   });
@@ -73,14 +73,14 @@ test('subscriptions: only superadmin can create and manage', () => {
   const created = store.upsertSubscription(sa, {
     id: existing?.id,
     storeId: target.id,
-    plan: 'enterprise',
+    plan: 'entreprise',
     monthlyFee: 320000,
     status: 'active',
     renewalDate: '2027-01-01',
   });
   assert.equal(created.ok, true);
   if (!created.ok) return;
-  assert.equal(created.subscription.plan, 'enterprise');
+  assert.equal(created.subscription.plan, 'entreprise');
   assert.equal(created.subscription.monthlyFee, 320000);
 
   // Superadmin lists all.
@@ -109,11 +109,49 @@ test('runAtomic rolls back payment destination + subscription on failure', () =>
     store.runAtomic(() => {
       store.upsertSubscription(sa, {
         storeId: store.stores[0].id,
-        plan: 'pro',
+        plan: 'professionnel',
         status: 'active',
         renewalDate: '2027-01-01',
       });
       throw new Error('forced');
     }),
   );
+});
+
+test('subscriptions: superadmin sets a custom paid tariff and renews a store', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const sa = superadmin(store);
+  const existing = store.subscriptions[0];
+  assert.ok(existing, 'seeded subscription exists');
+  if (!existing) return;
+
+  // Custom tariff independent of the plan's default price.
+  const custom = store.upsertSubscription(sa, {
+    id: existing.id,
+    storeId: existing.storeId,
+    plan: existing.plan,
+    monthlyFee: 99000,
+    status: 'active',
+    renewalDate: existing.renewalDate,
+    billingNote: 'Paiement MVola - 99 000 Ar/mois',
+  });
+  assert.equal(custom.ok, true);
+  if (!custom.ok) return;
+  assert.equal(custom.subscription.monthlyFee, 99000);
+  assert.equal(custom.subscription.billingNote, 'Paiement MVola - 99 000 Ar/mois');
+
+  // Renewal: extend the renewal date and reactivate.
+  const renewed = store.upsertSubscription(sa, {
+    id: existing.id,
+    storeId: existing.storeId,
+    plan: existing.plan,
+    monthlyFee: custom.subscription.monthlyFee,
+    status: 'active',
+    renewalDate: '2027-06-30',
+  });
+  assert.equal(renewed.ok, true);
+  if (!renewed.ok) return;
+  assert.equal(renewed.subscription.renewalDate, '2027-06-30');
+  assert.equal(renewed.subscription.status, 'active');
+  assert.equal(renewed.subscription.monthlyFee, 99000);
 });

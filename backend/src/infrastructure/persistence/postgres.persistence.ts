@@ -10,13 +10,17 @@ import type {
   ContentReport,
   Customer,
   DownloadLog,
+  InventoryLocation,
   LoyaltyTransaction,
   Order,
   PaymentRecord,
   PosSession,
   PaymentDestination,
   Product,
+  ProductMedia,
   ProductOffer,
+  ProductPriceHistory,
+  ProductPublication,
   ProductQuestion,
   ProductReview,
   ProductVariant,
@@ -25,11 +29,15 @@ import type {
   ReturnRequest,
   StaffSessionRecord,
   StaffUser,
+  StaffMessage,
+  PushSubscription,
+  StockLot,
   StockMovement,
   StockRecord,
   StockReservation,
   Store,
   SubscriptionRecord,
+  SupplierProduct,
   SupportTicket,
 } from '../../../../shared/types.ts';
 import type { PersistedStoreState } from './sqlite.persistence.ts';
@@ -163,6 +171,30 @@ export class PostgresPersistence {
       CREATE TABLE IF NOT EXISTS tb_promo_campaigns (
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL, active INTEGER NOT NULL, data JSONB NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS tb_staff_messages (
+        id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_push_subscriptions (
+        id TEXT PRIMARY KEY, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_product_media (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_supplier_products (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_inventory_locations (
+        id TEXT PRIMARY KEY, store_id TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_stock_lots (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_product_price_history (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, data JSONB NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS tb_product_publications (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, data JSONB NOT NULL
+      );
     `);
   }
 
@@ -267,6 +299,14 @@ export class PostgresPersistence {
       ]),
       trackingPollCounts: trackingRows.map((r) => [r.order_id, r.poll_count]),
       promoCampaigns: await rows<PromoCampaign>('tb_promo_campaigns'),
+      staffMessages: await rows<StaffMessage>('tb_staff_messages'),
+      pushSubscriptions: await rows<PushSubscription>('tb_push_subscriptions'),
+      productMedia: await rows<ProductMedia>('tb_product_media'),
+      supplierProducts: await rows<SupplierProduct>('tb_supplier_products'),
+      inventoryLocations: await rows<InventoryLocation>('tb_inventory_locations'),
+      stockLots: await rows<StockLot>('tb_stock_lots'),
+      priceHistory: await rows<ProductPriceHistory>('tb_product_price_history'),
+      publications: await rows<ProductPublication>('tb_product_publications'),
     };
   }
 
@@ -307,8 +347,16 @@ export class PostgresPersistence {
         'tb_download_logs',
         'tb_loyalty_transactions',
         'tb_promo_campaigns',
+        'tb_staff_messages',
+        'tb_push_subscriptions',
         'tb_digital_progress',
         'tb_tracking_state',
+        'tb_product_media',
+        'tb_supplier_products',
+        'tb_inventory_locations',
+        'tb_stock_lots',
+        'tb_product_price_history',
+        'tb_product_publications',
       ];
       for (const tbl of tables) {
         await client.query(`DELETE FROM ${tbl}`);
@@ -382,6 +430,14 @@ export class PostgresPersistence {
       await insert('tb_tracking_state', ['order_id', 'poll_count'], state.trackingPollCounts.map(([orderId, count]) => [orderId, count]));
       await insert('tb_loyalty_transactions', ['id', 'client_id', 'order_id', 'created_at', 'data'], state.loyaltyTransactions.map((t) => [t.id, t.clientId, t.orderId ?? null, t.createdAt, jsonB(t)]));
       await insert('tb_promo_campaigns', ['id', 'kind', 'start_date', 'end_date', 'active', 'data'], state.promoCampaigns.map((p) => [p.id, p.kind, p.startDate, p.endDate, p.active ? 1 : 0, jsonB(p)]));
+      await insert('tb_staff_messages', ['id', 'sender_id', 'recipient_id', 'created_at', 'data'], (state.staffMessages ?? []).map((m) => [m.id, m.senderId, m.recipientId, m.createdAt, jsonB(m)]));
+      await insert('tb_push_subscriptions', ['id', 'data'], (state.pushSubscriptions ?? []).map((s) => [s.id, jsonB(s)]));
+      await insert('tb_product_media', ['id', 'product_id', 'data'], (state.productMedia ?? []).map((m) => [m.id, m.productId, jsonB(m)]));
+      await insert('tb_supplier_products', ['id', 'product_id', 'data'], (state.supplierProducts ?? []).map((s) => [s.id, s.productId, jsonB(s)]));
+      await insert('tb_inventory_locations', ['id', 'store_id', 'data'], (state.inventoryLocations ?? []).map((l) => [l.id, l.storeId, jsonB(l)]));
+      await insert('tb_stock_lots', ['id', 'product_id', 'data'], (state.stockLots ?? []).map((l) => [l.id, l.productId, jsonB(l)]));
+      await insert('tb_product_price_history', ['id', 'product_id', 'data'], (state.priceHistory ?? []).map((h) => [h.id, h.productId, jsonB(h)]));
+      await insert('tb_product_publications', ['id', 'product_id', 'data'], (state.publications ?? []).map((p) => [p.id, p.productId, jsonB(p)]));
 
       await client.query('COMMIT');
     } catch (err) {

@@ -60,33 +60,33 @@ export const DashLineChartCard: React.FC<{
   const focusedDatum = safePoints[clampedIdx];
 
   return (
-    <div className="tb-dash-card tb-dash-card-hover flex h-full flex-col justify-between p-5">
+    <div className="tb-card tb-card-hover flex h-full flex-col justify-between p-6 tb-fade-in">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="truncate font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">{title}</h3>
+        <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
         {actionLabel && onAction && (
           <button
             type="button"
             onClick={onAction}
-            className="tb-dash-outline-btn shrink-0 whitespace-nowrap px-3 py-1 text-[11px]"
+            className="tb-btn-secondary shrink-0 whitespace-nowrap px-3 py-1.5 text-xs"
           >
             {actionLabel}
           </button>
         )}
       </div>
 
-      {/* Dual-series summary bar matching reference chart readout */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-2 font-semibold">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-2.5 py-0.5 text-white tabular-nums dark:bg-slate-800">
+      {/* Dual-series summary bar */}
+      <div className="mt-4 flex items-center justify-between gap-4 text-[11px]">
+        <div className="flex items-center gap-1.5 font-semibold">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-0.5 text-white tabular-nums dark:bg-indigo-500">
             {focusedDatum ? `${focusedDatum.primary} · ${focusedDatum.label}` : primaryLabel}
           </span>
           {secondaryLabel && (
-            <span className="inline-flex items-center gap-1.5 text-slate-500 tabular-nums dark:text-slate-400">
+            <span className="inline-flex items-center gap-1 text-slate-500 tabular-nums dark:text-slate-400">
               {secondaryLabel}
             </span>
           )}
         </div>
-        <span className="text-[11px] font-semibold text-[#3B6AF7] tabular-nums dark:text-blue-400">
+        <span className="text-[11px] font-semibold text-indigo-600 tabular-nums dark:text-indigo-400">
           {primaryLabel}
         </span>
       </div>
@@ -94,15 +94,15 @@ export const DashLineChartCard: React.FC<{
       <div className="mt-3">
         <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full overflow-visible">
           {focusPt && (
-            <line
-              x1={focusPt.x}
-              y1={6}
-              x2={focusPt.x}
-              y2={h - 6}
-              stroke="#93C5FD"
-              strokeWidth="1.25"
-              strokeDasharray="4 4"
-            />
+          <line
+            x1={focusPt.x}
+            y1={6}
+            x2={focusPt.x}
+            y2={h - 6}
+            stroke="#93C5FD"
+            strokeWidth="1.25"
+            strokeDasharray="4 4"
+          />
           )}
           {sCoords && (
             <path d={smoothPath(sCoords)} fill="none" stroke="#CBD5E1" strokeWidth="2" strokeLinecap="round" />
@@ -129,7 +129,7 @@ export const DashLineChartCard: React.FC<{
               type="button"
               onClick={() => setFocusIdx(idx)}
               className={`px-1 transition-colors ${
-                idx === clampedIdx ? 'font-bold text-[#0A2540] dark:text-slate-100' : 'hover:text-slate-600'
+                idx === clampedIdx ? 'font-bold text-slate-900 dark:text-slate-100' : 'hover:text-slate-600 dark:hover:text-slate-400'
               }`}
             >
               {pt.label}
@@ -165,15 +165,15 @@ export const DashTrendAreaCard: React.FC<{
   const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${h} L ${coords[0].x.toFixed(1)} ${h} Z`;
 
   return (
-    <div className="tb-dash-card tb-dash-card-hover flex h-full flex-col justify-between p-5">
+    <div className="tb-card tb-card-hover flex h-full flex-col justify-between p-6">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="truncate font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">{title}</h3>
+        <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
         {onMore && (
           <button
             type="button"
             onClick={onMore}
             aria-label="Voir détails"
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-[#E8EDF5] text-xs font-bold text-slate-400 transition-colors hover:bg-[#F4F7FC] hover:text-[#2563EB] dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-400 hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-slate-800 dark:hover:text-indigo-400 transition-colors"
           >
             •••
           </button>

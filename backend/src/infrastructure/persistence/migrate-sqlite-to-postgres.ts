@@ -51,6 +51,8 @@ export async function migrateSqliteToPostgres(
       clientAccounts: sourceState.clientAccounts.length,
       loyaltyTransactions: sourceState.loyaltyTransactions.length,
       promoCampaigns: sourceState.promoCampaigns.length,
+      staffMessages: (sourceState.staffMessages ?? []).length,
+      pushSubscriptions: (sourceState.pushSubscriptions ?? []).length,
     };
     return {
       ok: true,

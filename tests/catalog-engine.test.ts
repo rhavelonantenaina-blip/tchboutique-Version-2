@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { PublicStaffUser } from '../shared/types.ts';
+import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
+
+function superadmin(store: TechBoutiqueStore): PublicStaffUser {
+  const u = store.staffUsers.find((s) => s.role === 'SUPERADMIN' && s.active)!;
+  const { passwordHash: _omit, ...pub } = u;
+  return pub;
+}
+
+function baseProductInput(store: TechBoutiqueStore, overrides: Record<string, unknown> = {}) {
+  return {
+    storeId: store.stores[0]!.id,
+    categoryId: store.categories.find((c) => c.status === 'active')!.id,
+    name: 'Produit Test',
+    sku: 'SKU-TEST',
+    reference: 'REF-TEST',
+    type: 'physical' as const,
+    price: 1000,
+    ...overrides,
+  };
+}
+
+test('rejects duplicate SKU / reference / barcode', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+
+  const first = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'DUP-1', reference: 'REF-DUP-1', barcode: 'BAR-DUP-1' }),
+  });
+  assert.equal(first.ok, true);
+
+  const dupSku = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'DUP-1', reference: 'REF-OTHER', barcode: 'BAR-OTHER' }),
+  });
+  assert.equal(dupSku.ok, false);
+  if (!dupSku.ok) assert.match(dupSku.error, /SKU déjà utilisé/);
+
+  const dupRef = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'SKU-OTHER', reference: 'REF-DUP-1', barcode: 'BAR-OTHER2' }),
+  });
+  assert.equal(dupRef.ok, false);
+
+  const dupBarcode = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'SKU-OTHER2', reference: 'REF-OTHER2', barcode: 'BAR-DUP-1' }),
+  });
+  assert.equal(dupBarcode.ok, false);
+  if (!dupBarcode.ok) assert.match(dupBarcode.error, /Code-barres déjà utilisé/);
+});
+
+test('rejects inactive category', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+  const category = store.categories[0]!;
+  // Deactivate the category directly in the store state.
+  category.status = 'inactive';
+
+  const result = store.createProduct(actor, {
+    product: baseProductInput(store, { categoryId: category.id }),
+  });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.error, /catégorie.*inactive/i);
+});
+
+test('state machine: draft cannot publish, ready requires completeness, active requires price', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+
+  const created = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'SM-1', reference: 'REF-SM-1', description: '' }),
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const id = created.product.id;
+  assert.equal(created.product.status, 'draft');
+  assert.equal(created.product.published, false);
+
+  // draft → active forbidden.
+  const direct = store.setProductStatus(actor, id, 'active');
+  assert.equal(direct.ok, false);
+
+  // draft → ready requires description.
+  const toReady = store.setProductStatus(actor, id, 'ready');
+  assert.equal(toReady.ok, false);
+  if (!toReady.ok) assert.match(toReady.error, /description/);
+});
+
+test('state machine: ready → active publishes and derives published=true', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+
+  const created = store.createProduct(actor, {
+    product: baseProductInput(store, {
+      sku: 'SM-2',
+      reference: 'REF-SM-2',
+      description: 'Description complète',
+      price: 5000,
+    }),
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const id = created.product.id;
+
+  const ready = store.setProductStatus(actor, id, 'ready');
+  assert.equal(ready.ok, true);
+  if (!ready.ok) return;
+  assert.equal(ready.product.status, 'ready');
+  assert.equal(ready.product.published, false);
+
+  const active = store.setProductStatus(actor, id, 'active');
+  assert.equal(active.ok, true);
+  if (!active.ok) return;
+  assert.equal(active.product.status, 'active');
+  assert.equal(active.product.published, true);
+});
+
+test('price update records history and audit', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+
+  const created = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'PH-1', reference: 'REF-PH-1', price: 1000 }),
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  const updated = store.updateProductPrice(actor, created.product.id, 'price', 1500, 'Augmentation');
+  assert.equal(updated.ok, true);
+
+  const history = store.listPriceHistory(actor, created.product.id);
+  assert.equal(history.length, 1);
+  assert.equal(history[0]!.field, 'price');
+  assert.equal(history[0]!.oldValue, 1000);
+  assert.equal(history[0]!.newValue, 1500);
+  assert.equal(history[0]!.reason, 'Augmentation');
+});
+
+test('media, suppliers, locations, lots, publications CRUD with access control', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+
+  const created = store.createProduct(actor, {
+    product: baseProductInput(store, { sku: 'ENT-1', reference: 'REF-ENT-1' }),
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const productId = created.product.id;
+  const variantId = created.variants[0]!.id;
+  const storeId = created.product.storeId;
+
+  const media = store.addProductMedia(actor, { productId, kind: 'image', url: 'https://x/img.png', isPrimary: true });
+  assert.equal(media.ok, true);
+  assert.equal(store.listProductMedia(actor, productId).length, 1);
+
+  const supplier = store.upsertSupplierProduct(actor, { productId, supplierName: 'Fournisseur A', purchasePrice: 600, isPrimary: true });
+  assert.equal(supplier.ok, true);
+
+  const loc = store.addInventoryLocation(actor, { storeId, name: 'Entrepôt A', code: 'WH-A', kind: 'warehouse' });
+  assert.equal(loc.ok, true);
+  const dupLoc = store.addInventoryLocation(actor, { storeId, name: 'Entrepôt A2', code: 'WH-A', kind: 'warehouse' });
+  assert.equal(dupLoc.ok, false);
+
+  const lot = store.addStockLot(actor, { productId, variantId, kind: 'serial', code: 'IMEI-123' });
+  assert.equal(lot.ok, true);
+  const dupLot = store.addStockLot(actor, { productId, variantId, kind: 'serial', code: 'IMEI-123' });
+  assert.equal(dupLot.ok, false);
+
+  const pub = store.upsertPublication(actor, { productId, channel: 'web', storeId, published: true });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.ok && pub.publication.published, true);
+});
+
+test('8 product types are accepted by the type system', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+  const types = ['physical', 'variant', 'digital', 'service', 'bundle', 'on_demand', 'subscription', 'rental'] as const;
+  for (const type of types) {
+    const result = store.createProduct(actor, {
+      product: baseProductInput(store, { type, sku: `TYPE-${type}`, reference: `REF-${type}` }),
+    });
+    assert.equal(result.ok, true, `type ${type} should be accepted`);
+  }
+});

@@ -69,6 +69,51 @@ test('the dashboard cannot create or expose superadmin accounts', () => {
   assert.equal(adminVisibleUsers.some((user) => user.role === 'SUPERADMIN'), false);
 });
 
+test('the superadmin only creates ADMIN accounts, never manager or cashier', () => {
+  const store = new TechBoutiqueStore(':memory:') as StaffAdministrationStore;
+  const superadmin = publicUser(store, 'SUPERADMIN');
+  const storeId = store.stores[0]!.id;
+
+  const managerDenied = store.createManagedStaffUser(superadmin, {
+    name: 'Manager interdit',
+    email: 'manager.denied@example.mg',
+    password: 'MotDePasse2026!',
+    role: 'MANAGER',
+    storeIds: [storeId],
+  });
+  assert.equal(managerDenied.ok, false);
+
+  const cashierDenied = store.createManagedStaffUser(superadmin, {
+    name: 'Caissier interdit',
+    email: 'cashier.denied@example.mg',
+    password: 'MotDePasse2026!',
+    role: 'CASHIER',
+    storeIds: [storeId],
+  });
+  assert.equal(cashierDenied.ok, false);
+
+  // But the superadmin can create the boutique ADMIN.
+  const adminCreated = store.createManagedStaffUser(superadmin, {
+    name: 'Admin autorisé',
+    email: 'admin.allowed@example.mg',
+    password: 'MotDePasse2026!',
+    role: 'ADMIN',
+    storeIds: [storeId],
+  });
+  assert.equal(adminCreated.ok, true);
+
+  // And that ADMIN can in turn create a MANAGER for its own store.
+  if (!adminCreated.ok) return;
+  const managerByAdmin = store.createManagedStaffUser(adminCreated.user, {
+    name: 'Manager créé par admin',
+    email: 'manager.byadmin@example.mg',
+    password: 'MotDePasse2026!',
+    role: 'MANAGER',
+    storeIds: [storeId],
+  });
+  assert.equal(managerByAdmin.ok, true);
+});
+
 test('production requires explicit superadmin bootstrap credentials on an empty database', () => {
   const saved = {
     nodeEnv: process.env.NODE_ENV,

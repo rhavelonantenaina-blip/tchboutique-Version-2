@@ -1,26 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  Activity,
   BarChart3,
   Boxes,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
+  Clock,
   Copy,
   CreditCard,
   Download,
+  Upload,
+  Edit as EditIcon,
   Eye,
   FolderTree,
   Layers,
   LogOut,
   Menu,
+  MessageSquare,
   Package,
   Plus,
+  Receipt,
   RefreshCw,
+  Ruler,
   Search,
+  Settings,
   Shield,
+  ShoppingBag,
   ShoppingCart,
   Store as StoreIcon,
   Users,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import {
@@ -42,6 +53,7 @@ import type {
   PosSession,
   Product,
   ProductVariant,
+  Brand,
   PromoCampaign,
   PublicStaffUser,
   SearchAnalyticsSummary,
@@ -50,11 +62,32 @@ import type {
   StockRecord,
   Store,
   SubscriptionRecord,
+  SubscriptionPlan,
+  SubscriptionStatus,
 } from '../../../shared/types.ts';
+import { getSubscriptionPlanCatalog } from '../../../shared/types.ts';
 import { apiRequest, setAuthToken } from '../lib/api.ts';
 import { DashCapsuleBarChartCard, DashLineChartCard, DashTrendAreaCard } from './DashboardWidgets.tsx';
 import { PromoCalendar } from './PromoCalendar.tsx';
 import { StaffLoginGate } from './StaffLoginGate.tsx';
+import { ProductWizard } from './ProductWizard.tsx';
+import { AttributesSection } from './AttributesSection.tsx';
+import { UnitsSection } from './UnitsSection.tsx';
+import { RangesSection } from './RangesSection.tsx';
+import { CatalogSettingsSection } from './CatalogSettingsSection.tsx';
+import { ImportExportSection } from './ImportExportSection.tsx';
+import { SalesChannelsSection } from './SalesChannelsSection.tsx';
+import { BackOfficeDashboard } from './BackOfficeDashboard.tsx';
+import { MessengerView } from './MessengerView.tsx';
+import { RolesPermissionsView } from './RolesPermissionsView.tsx';
+import { BoutiquesView } from './BoutiquesView.tsx';
+import { ConformiteView } from './ConformiteView.tsx';
+import { LifecycleView } from './LifecycleView.tsx';
+import { MonAbonnementView } from './MonAbonnementView.tsx';
+import { FacturationView } from './FacturationView.tsx';
+import { PersonnelView } from './PersonnelView.tsx';
+import { MediaView } from './MediaView.tsx';
+import './dashboard-design.css';
 
 interface BackOfficeViewProps {
   snapshot: CatalogSnapshot;
@@ -62,12 +95,19 @@ interface BackOfficeViewProps {
   initialSection?: string;
   onAuthenticated: (user: PublicStaffUser) => void;
   onLogout: () => void;
+  onExitToStorefront?: () => void;
   onRefreshSnapshot: () => Promise<void>;
 }
 
 type ModuleId =
   | 'dashboard'
   | 'categories'
+  | 'attributes'
+  | 'units'
+  | 'ranges'
+  | 'settings'
+  | 'import_export'
+  | 'sales_channels'
   | 'products'
   | 'stock'
   | 'orders'
@@ -77,6 +117,15 @@ type ModuleId =
   | 'users'
   | 'stores'
   | 'subscriptions'
+  | 'messenger'
+  | 'rbac'
+  | 'boutiques'
+  | 'lifecycle'
+  | 'abonnement'
+  | 'facturation'
+  | 'personnel'
+  | 'medias'
+  | 'conformite'
   | 'audit';
 
 export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
@@ -85,12 +134,14 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   initialSection,
   onAuthenticated,
   onLogout,
+  onExitToStorefront,
   onRefreshSnapshot,
 }) => {
   const [activeModule, setActiveModule] = useState<ModuleId>((initialSection as ModuleId) || 'dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [categories, setCategories] = useState<Category[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [stock, setStock] = useState<StockRecord[]>([]);
@@ -116,6 +167,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       if (hasPermission(staffUser, 'catalog.view')) {
         tasks.push(
           apiRequest<{ categories: Category[] }>('/categories').then((r) => setCategories(r.categories)),
+          apiRequest<{ brands: Brand[] }>('/brands').then((r) => setBrands(r.brands)).catch(() => {}),
         );
         if (staffUser.role !== 'SUPERADMIN') {
           tasks.push(
@@ -194,8 +246,25 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
     ];
 
+    if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
+      items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
+    }
+    if (staffUser.role === 'ADMIN' && staffUser.storeIds.length > 0) {
+      items.push({ id: 'abonnement', label: 'Mon abonnement', icon: CreditCard });
+      items.push({ id: 'facturation', label: 'Facturation', icon: Receipt });
+    }
+    if (staffUser.role === 'SUPERADMIN') {
+      items.push({ id: 'facturation', label: 'Facturation (SaaS)', icon: Receipt });
+    }
+
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
       items.push({ id: 'categories', label: 'Catégories', icon: FolderTree });
+      items.push({ id: 'attributes', label: 'Attributs', icon: Layers });
+      items.push({ id: 'units', label: 'Unités', icon: Ruler });
+      items.push({ id: 'ranges', label: 'Gammes', icon: Layers });
+      items.push({ id: 'settings', label: 'Paramètres', icon: Settings });
+      items.push({ id: 'import_export', label: 'Import / Export', icon: Upload });
+      items.push({ id: 'sales_channels', label: 'Canaux de vente', icon: ShoppingBag });
       items.push({ id: 'products', label: 'Produits & Variantes', icon: Package });
     }
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'stock.view')) {
@@ -213,11 +282,18 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (hasPermission(staffUser, 'pos.sell') || hasPermission(staffUser, 'reports.view')) {
       items.push({ id: 'pos_reports', label: 'Caisse & Rapports', icon: CreditCard });
     }
+    if (hasPermission(staffUser, 'media.manage')) {
+      items.push({ id: 'medias', label: 'Médias (vidéo/PDF)', icon: UploadCloud });
+    }
     if (hasPermission(staffUser, 'users.manage')) {
       items.push({ id: 'users', label: 'Utilisateurs & Rôles', icon: Shield });
+      items.push({ id: 'personnel', label: 'Personnel (M05)', icon: Users });
+      items.push({ id: 'rbac', label: 'Rôles & Permissions', icon: Shield });
     }
     // Strictly hidden for store ADMIN / MANAGER / CASHIER — visible ONLY to SUPERADMIN
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'stores.manage')) {
+      items.push({ id: 'boutiques', label: 'Boutiques (M01)', icon: StoreIcon, isSuperadmin: true });
+      items.push({ id: 'lifecycle', label: 'Cycle de vie (M04)', icon: Activity, isSuperadmin: true });
       items.push({ id: 'stores', label: 'Boutiques (Superadmin)', icon: StoreIcon, isSuperadmin: true });
     }
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'subscriptions.manage')) {
@@ -225,6 +301,9 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     }
     if (hasPermission(staffUser, 'reports.view')) {
       items.push({ id: 'audit', label: 'Audit & Système', icon: Archive });
+    }
+    if (hasPermission(staffUser, 'exploitant.read')) {
+      items.push({ id: 'conformite', label: 'Conformité (M02)', icon: Shield });
     }
     return items;
   }, [staffUser]);
@@ -255,169 +334,68 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     .join('');
 
   return (
-    <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-3 py-6 sm:px-6 lg:px-8">
-      <div className="tb-dash-shell mx-auto max-w-[1400px] p-4 sm:p-7 space-y-6">
-        {/* Top 3-Zone Workspace Header (Youcare-inspired) */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8EDF5] pb-5 dark:border-slate-800">
-          <div className="flex items-center gap-3 shrink-0">
-            <span
-              className={`flex h-9 w-9 items-center justify-center rounded-2xl text-white shadow-sm ${
-                isSuperadmin ? 'bg-[#6D28D9]' : 'bg-[#3B6AF7]'
-              }`}
-            >
-              <Shield className="h-4 w-4" />
-            </span>
-            <div className="leading-tight">
-              <span className="block font-display text-sm font-bold tracking-tight text-[#0A2540] dark:text-slate-100 whitespace-nowrap">
-                {isEmployeeRole ? 'Espace Employé' : 'Console Admin'}
-              </span>
-              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                {staffUser.role}
-              </span>
-            </div>
-          </div>
-
-          {/* Desktop Capsule Navigation */}
-          <nav
-            aria-label="Modules Back-Office"
-            className="hidden lg:flex flex-wrap items-center gap-1 rounded-full bg-[#F3F6FB] p-1 dark:bg-slate-800/90"
-          >
-            {navItems.slice(0, 6).map((item) => {
-              const active = activeModule === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveModule(item.id)}
-                  className={`whitespace-nowrap shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                    active
-                      ? item.isSuperadmin
-                        ? 'bg-[#6D28D9] text-white shadow-[0_6px_18px_rgba(109,40,217,0.3)]'
-                        : 'tb-dash-pill-active'
-                      : 'text-slate-600 hover:bg-white hover:text-[#0A2540] dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
+    <div className="tb-bg min-h-screen flex flex-col">
+      {/* App shell */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Topbar */}
+        <header className="tb-topbar">
+          <div className="flex items-center gap-2 flex-1">
+            {/* Mobile menu button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Menu Back-Office"
-              className="flex h-9 items-center gap-1.5 rounded-full border border-[#E8EDF5] bg-white px-3 text-xs font-semibold text-[#0A2540] lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="md:hidden flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
+              aria-label="Menu"
             >
-              <Menu className="h-4 w-4 text-[#3B6AF7]" />
-              Modules
+              <Menu className="h-4 w-4" />
             </button>
+            <div className="tb-search-wrap flex-1 max-w-[320px] hidden lg:block relative">
+              <Search className="tb-search-icon" />
+              <input
+                type="search"
+                className="tb-search"
+                placeholder="Rechercher commandes, clients, produits…"
+                aria-label="Recherche back-office"
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 lg:gap-3">
             <button
               type="button"
               onClick={() => void loadBackOfficeData()}
               aria-label="Actualiser les données"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E8EDF5] bg-white text-slate-600 transition-colors hover:border-[#DBEAFE] hover:text-[#2563EB] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#3B66F5] hover:text-[#3B66F5] hover:shadow-[0_0_0_4px_rgba(59,101,245,0.15)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#3B6AF7]' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#3B66F5]' : ''}`} />
             </button>
-            <div
-              title={staffUser.name}
-              className={`flex h-9 w-9 items-center justify-center rounded-full font-display text-xs font-bold ${
-                isSuperadmin
-                  ? 'bg-[#6D28D9]/15 text-[#6D28D9] dark:bg-violet-950/70 dark:text-violet-300'
-                  : 'bg-[#DBEAFE] text-[#2563EB] dark:bg-blue-950/70 dark:text-blue-300'
-              }`}
+            <button
+              type="button"
+              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
+              aria-label="Paramètres"
             >
-              {staffInitials || 'BO'}
-            </div>
+              <Settings className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-[#E8EDF5] bg-white px-3.5 py-2 text-xs font-semibold text-[#0A2540] transition-colors hover:border-[#DC2626]/40 hover:text-[#DC2626] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              aria-label="Déconnexion"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#FEF2F2] hover:text-[#DC2626] transition-all dark:hover:bg-red-900/20 dark:hover:text-red-400"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Déconnexion
+              <LogOut className="h-4 w-4" />
             </button>
-          </div>
-        </div>
-
-        {/* Mobile Drawer */}
-        {mobileMenuOpen && (
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#E8EDF5] bg-white p-3 lg:hidden dark:border-slate-800 dark:bg-slate-900">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveModule(item.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`rounded-full px-3 py-2 text-left text-xs font-semibold ${
-                  activeModule === item.id
-                    ? item.isSuperadmin
-                      ? 'bg-[#6D28D9] text-white'
-                      : 'tb-dash-pill-active'
-                    : 'bg-[#F4F7FC] text-[#0A2540] dark:bg-slate-800 dark:text-slate-200'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Greeting & Secondary Action Toolbar */}
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-[#0A2540] sm:text-[32px] dark:text-white">
-                Bonjour,{' '}
-                <span className={isSuperadmin ? 'text-[#6D28D9] dark:text-violet-400' : 'text-[#3B6AF7] dark:text-blue-400'}>
-                  {staffUser.name}!
-                </span>
-              </h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {isSuperadmin
-                  ? 'Supervision multi-boutiques · Abonnements · Audit système'
-                  : isEmployeeRole
-                    ? 'Suivi quotidien des opérations, ventes et préparation des colis'
-                    : 'Pilotage boutique, catalogue, commandes et équipe'}
-              </p>
+            <div
+              title={staffUser.name}
+              className={`flex h-9 w-9 items-center justify-center rounded-full font-display text-xs font-bold ${isSuperadmin ? 'bg-gradient-to-br from-[#6D28D9] to-[#7C3AED] text-white shadow-[0_4px_12px_rgba(109,40,217,0.35)]' : 'bg-gradient-to-br from-[#3B66F5] to-[#2563EB] text-white shadow-[0_4px_12px_rgba(59,101,245,0.35)]'}`}
+            >
+              {staffInitials || 'BO'}
             </div>
-            {isSuperadmin && hasPermission(staffUser, 'stores.manage') ? (
-              <button
-                type="button"
-                onClick={() => setActiveModule('stores')}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full bg-[#6D28D9] px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(109,40,217,0.28)] transition-all hover:bg-[#5B21B6]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Gérer les boutiques
-              </button>
-            ) : hasPermission(staffUser, 'catalog.view') ? (
-              <button
-                type="button"
-                onClick={() => setActiveModule('products')}
-                className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Catalogue &amp; Produits
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setActiveModule('orders')}
-                className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
-              >
-                <ShoppingCart className="h-3.5 w-3.5" />
-                Voir les commandes
-              </button>
-            )}
           </div>
+        </header>
 
-          {/* All Available Role Modules Filter Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+        {/* Mobile menu dropdown */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-b border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] px-4 py-2">
+            <div className="grid grid-cols-2 gap-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeModule === item.id;
@@ -425,13 +403,16 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveModule(item.id)}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-3.5 py-1.5 transition-colors ${
+                    onClick={() => {
+                      setActiveModule(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
                       active
-                        ? item.isSuperadmin
-                          ? 'border-[#6D28D9] bg-[#6D28D9]/10 font-semibold text-[#6D28D9] dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300'
-                          : 'border-[#3B6AF7] bg-[#EFF6FF] font-semibold text-[#3B6AF7] dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
-                        : 'border-[#E8EDF5] bg-white text-slate-600 hover:border-[#DBEAFE] hover:text-[#0A2540] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700'
+                        ? isSuperadmin
+                          ? 'bg-[#6D28D9] text-white'
+                          : 'bg-[#3B66F5] text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -441,147 +422,330 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               })}
             </div>
           </div>
-        </div>
+        )}
 
-        {bannerMsg && (
-          <div
-            className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-medium ${
-              bannerMsg.type === 'ok'
-                ? 'border-[#22C55E]/40 bg-emerald-50 text-[#16A34A] dark:bg-emerald-950/50 dark:text-emerald-300'
-                : 'border-[#EF4444]/40 bg-red-50 text-[#DC2626] dark:bg-red-950/50 dark:text-red-300'
-            }`}
-          >
-            <span>{bannerMsg.text}</span>
-            <button type="button" onClick={() => setBannerMsg(null)} aria-label="Fermer le message">
-              <X className="h-4 w-4" />
-            </button>
+        {/* Main content */}
+        <main className="flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4">
+          <div className="mx-0 max-w-[1700px] w-full">
+            {/* Greeting & Secondary Action Toolbar */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-[#4C1D95] sm:text-[32px] dark:text-white">
+                    Bonjour,{' '}
+                    <span className={isSuperadmin ? 'text-[#6D28D9] dark:text-violet-400' : 'text-[#4C1D95] dark:text-violet-400'}>
+                      {staffUser.name}!
+                    </span>
+                  </h1>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {isSuperadmin
+                      ? 'Supervision multi-boutiques · Abonnements · Audit système'
+                      : isEmployeeRole
+                        ? 'Suivi quotidien des opérations, ventes et préparation des colis'
+                        : 'Pilotage boutique, catalogue, commandes et équipe'}
+                  </p>
+                </div>
+                {isSuperadmin && hasPermission(staffUser, 'stores.manage') ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('stores')}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full bg-[#6D28D9] px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(109,40,217,0.28)] transition-all hover:bg-[#5B21B6]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Gérer les boutiques
+                  </button>
+                ) : hasPermission(staffUser, 'catalog.view') ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('products')}
+                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Catalogue &amp; Produits
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('orders')}
+                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
+                  >
+                    <ShoppingCart className="h-3.5 w-3.5" />
+                    Voir les commandes
+                  </button>
+                )}
+              </div>
+
+              {/* All Available Role Modules Filter Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeModule === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveModule(item.id)}
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-3.5 py-1.5 transition-colors ${
+                          active
+                            ? item.isSuperadmin
+                              ? 'border-[#6D28D9] bg-[#6D28D9]/10 font-semibold text-[#6D28D9] dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300'
+                              : 'border-[#4C1D95] bg-[#FAF5FF] font-semibold text-[#4C1D95] dark:border-violet-500 dark:bg-violet-900/60 dark:text-violet-300'
+                            : 'border-[#E9D7FF] bg-white text-slate-600 hover:border-[#C4B5FD] hover:text-[#4C1D95] dark:border-violet-800 dark:bg-slate-900 dark:text-violet-300 dark:hover:border-violet-700'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {bannerMsg && (
+              <div
+                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-medium ${
+                  bannerMsg.type === 'ok'
+                    ? 'border-[#22C55E]/40 bg-emerald-50 text-[#16A34A] dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : 'border-[#EF4444]/40 bg-red-50 text-[#DC2626] dark:bg-red-950/50 dark:text-red-300'
+                }`}
+              >
+                <span>{bannerMsg.text}</span>
+                <button type="button" onClick={() => setBannerMsg(null)} aria-label="Fermer le message">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {loading && (
+              <div className="rounded-2xl border border-[#C4B5FD] bg-[#FAF5FF] px-4 py-2.5 text-xs font-medium text-[#4C1D95] dark:border-violet-900/50 dark:bg-violet-900/50 dark:text-violet-300">
+                Synchronisation des données back-office...
+              </div>
+            )}
+
+            {activeModule === 'dashboard' && (
+              <BackOfficeDashboard
+                staffUser={staffUser}
+                snapshot={snapshot}
+                products={products}
+                stock={stock}
+                orders={orders}
+                customers={customers}
+                onSelectModule={(m) => setActiveModule(m as typeof activeModule)}
+              />
+            )}
+
+            {activeModule === 'messenger' && (
+              <MessengerView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'rbac' && (
+              <RolesPermissionsView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'boutiques' && (
+              <BoutiquesView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'medias' && (
+              <MediaView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'personnel' && (
+              <PersonnelView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'facturation' && (
+              <FacturationView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'abonnement' && (
+              <MonAbonnementView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'lifecycle' && (
+              <LifecycleView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'conformite' && (
+              <ConformiteView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'categories' && (
+              <CategoriesSection
+                categories={categories}
+                products={products.length ? products : snapshot.products}
+                canManage={hasPermission(staffUser, 'categories.manage')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'attributes' && (
+              <AttributesSection
+                staffUser={staffUser}
+                categories={categories}
+                products={products.length ? products : snapshot.products}
+                canManage={hasPermission(staffUser, 'attribute.create')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'units' && (
+              <UnitsSection
+                staffUser={staffUser}
+                canManage={hasPermission(staffUser, 'attribute.manage_units')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'ranges' && (
+              <RangesSection
+                staffUser={staffUser}
+                brands={brands}
+                products={products.length ? products : snapshot.products}
+                categories={categories}
+                canManage={hasPermission(staffUser, 'catalog.range.create')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'settings' && (
+              <CatalogSettingsSection
+                staffUser={staffUser}
+                canManage={hasPermission(staffUser, 'catalog.settings.update')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'import_export' && (
+              <ImportExportSection
+                staffUser={staffUser}
+                canManage={hasPermission(staffUser, 'catalog.import.create')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'sales_channels' && (
+              <SalesChannelsSection
+                staffUser={staffUser}
+                canManage={hasPermission(staffUser, 'sales_channel.create')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'products' && (
+              <ProductsSection
+                staffUser={staffUser}
+                stores={snapshot.stores}
+                categories={categories.length ? categories : snapshot.categories}
+                products={products}
+                variants={variants}
+                canEdit={hasPermission(staffUser, 'catalog.edit')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'stock' && (
+              <StockSection
+                stock={stock}
+                movements={movements}
+                products={products.length ? products : snapshot.products}
+                variants={variants.length ? variants : snapshot.variants}
+                stores={snapshot.stores}
+                canEdit={hasPermission(staffUser, 'stock.edit')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'orders' && (
+              <OrdersSection
+                orders={orders}
+                canManage={hasPermission(staffUser, 'orders.manage')}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'promotions' && hasPermission(staffUser, 'reports.view') && (
+              <PromoCalendar
+                promotions={promotions}
+                stores={stores.length ? stores : snapshot.stores}
+                staffUser={staffUser}
+                canManage={hasPermission(staffUser, 'settings.edit')}
+                onReload={loadBackOfficeData}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'customers' && (
+              <CustomersSection
+                customers={customers}
+                duplicates={duplicates}
+                canEdit={hasPermission(staffUser, 'customers.edit')}
+                onReload={loadBackOfficeData}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'pos_reports' && <PosReportsSection sessions={posSessions} orders={orders} />}
+
+            {activeModule === 'users' && (
+              <UsersSection
+                staffUser={staffUser}
+                users={users}
+                stores={snapshot.stores}
+                onReload={loadBackOfficeData}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'stores' && staffUser.role === 'SUPERADMIN' && (
+              <SuperadminStoresSection
+                stores={stores}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
+            )}
+
+            {activeModule === 'subscriptions' && staffUser.role === 'SUPERADMIN' && (
+              <SuperadminSubscriptionsSection subscriptions={subscriptions} onReload={loadBackOfficeData} />
+            )}
+
+            {activeModule === 'audit' && <AuditSection logs={auditLogs} />}
           </div>
-        )}
-
-        {loading && (
-          <div className="rounded-2xl border border-[#DBEAFE] bg-[#EFF6FF] px-4 py-2.5 text-xs font-medium text-[#2563EB] dark:border-blue-900/50 dark:bg-blue-950/50 dark:text-blue-300">
-            Synchronisation des données back-office...
-          </div>
-        )}
-
-        {activeModule === 'dashboard' && (
-          <DashboardSection
-            staffUser={staffUser}
-            snapshot={snapshot}
-            products={products}
-            stock={stock}
-            orders={orders}
-            customers={customers}
-            users={users}
-            promotions={promotions}
-            canManagePromotions={hasPermission(staffUser, 'settings.edit')}
-            onReloadPromotions={loadBackOfficeData}
-            onNotify={setBannerMsg}
-            onSelectModule={setActiveModule}
-          />
-        )}
-
-        {activeModule === 'categories' && (
-          <CategoriesSection
-            categories={categories}
-            products={products.length ? products : snapshot.products}
-            canManage={hasPermission(staffUser, 'categories.manage')}
-            onReload={async () => {
-              await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
-            }}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'products' && (
-          <ProductsSection
-            staffUser={staffUser}
-            stores={snapshot.stores}
-            categories={categories.length ? categories : snapshot.categories}
-            products={products}
-            variants={variants}
-            canEdit={hasPermission(staffUser, 'catalog.edit')}
-            onReload={async () => {
-              await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
-            }}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'stock' && (
-          <StockSection
-            stock={stock}
-            movements={movements}
-            products={products.length ? products : snapshot.products}
-            variants={variants.length ? variants : snapshot.variants}
-            stores={snapshot.stores}
-            canEdit={hasPermission(staffUser, 'stock.edit')}
-            onReload={async () => {
-              await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
-            }}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'orders' && (
-          <OrdersSection
-            orders={orders}
-            canManage={hasPermission(staffUser, 'orders.manage')}
-            onReload={async () => {
-              await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
-            }}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'promotions' && hasPermission(staffUser, 'reports.view') && (
-          <PromoCalendar
-            promotions={promotions}
-            stores={stores.length ? stores : snapshot.stores}
-            staffUser={staffUser}
-            canManage={hasPermission(staffUser, 'settings.edit')}
-            onReload={loadBackOfficeData}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'customers' && (
-          <CustomersSection
-            customers={customers}
-            duplicates={duplicates}
-            canEdit={hasPermission(staffUser, 'customers.edit')}
-            onReload={loadBackOfficeData}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'pos_reports' && <PosReportsSection sessions={posSessions} orders={orders} />}
-
-        {activeModule === 'users' && (
-          <UsersSection
-            staffUser={staffUser}
-            users={users}
-            stores={snapshot.stores}
-            onReload={loadBackOfficeData}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'stores' && staffUser.role === 'SUPERADMIN' && (
-          <SuperadminStoresSection
-            stores={stores}
-            onReload={async () => {
-              await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
-            }}
-            onNotify={setBannerMsg}
-          />
-        )}
-
-        {activeModule === 'subscriptions' && staffUser.role === 'SUPERADMIN' && (
-          <SuperadminSubscriptionsSection subscriptions={subscriptions} onReload={loadBackOfficeData} />
-        )}
-
-        {activeModule === 'audit' && <AuditSection logs={auditLogs} />}
+        </main>
       </div>
     </div>
   );
@@ -813,78 +977,64 @@ const DashboardSection: React.FC<{
 
   return (
     <div className="space-y-5">
-      {/* Interactive Filter & Data Export Row (Mirrors Screenshot Filter Bar) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Filtrer par canal"
-            className="inline-flex items-center gap-1 rounded-full border border-[#E8EDF5] bg-white p-1 dark:border-slate-800 dark:bg-slate-900"
-          >
-            {(
-              [
-                { id: 'all', label: 'Tous canaux' },
-                { id: 'marketplace', label: 'Marketplace' },
-                { id: 'pos', label: 'POS' },
-                { id: 'b2b', label: 'B2B' },
-              ] as const
-            ).map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChannelFilter(ch.id)}
-                className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                  channelFilter === ch.id
-                    ? 'bg-[#3B6AF7] text-white'
-                    : 'text-slate-600 hover:text-[#0A2540] dark:text-slate-300 dark:hover:text-white'
-                }`}
-              >
-                {ch.label}
-              </button>
-            ))}
+      {/* Section header */}
+      <div className="tb-section-head">
+        <div className="tb-title">
+          <BarChart3 className="h-5 w-5" />
+          <div>
+            <h2>Tableau de bord</h2>
+            <p>Vue d'ensemble de votre activité commerciale</p>
           </div>
-
-          {scopedStores.length > 1 && (
-            <select
-              value={storeFilter}
-              onChange={(e) => setStoreFilter(e.target.value)}
-              aria-label="Filtrer par boutique"
-              className="rounded-full border border-[#E8EDF5] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0A2540] focus:border-[#3B6AF7] focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
-            >
-              <option value="all">Toutes boutiques ({scopedStores.length})</option>
-              {scopedStores.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          )}
-
+        </div>
+        <div className="tb-section-actions">
           <button
             type="button"
             onClick={handleExportSummaryCsv}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E8EDF5] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0A2540] transition-colors hover:border-[#DBEAFE] hover:text-[#2563EB] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+            className="tb-btn-secondary px-3 py-1.5 text-xs"
           >
-            <Download className="h-3.5 w-3.5 text-[#3B6AF7]" />
-            Exporter CSV
+            <Download className="h-3.5 w-3.5" /> Exporter CSV
           </button>
-        </div>
-
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-2.5 left-3.5 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="search"
-            value={dashQuery}
-            onChange={(e) => setDashQuery(e.target.value)}
-            placeholder="Filtrer commande ou client..."
-            className="w-full rounded-full border border-[#E8EDF5] bg-white py-1.5 pr-3.5 pl-9 text-xs text-[#0A2540] focus:border-[#3B6AF7] focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
-          />
+          <button
+            type="button"
+            onClick={onReloadPromotions}
+            className="tb-btn-primary px-3 py-1.5 text-xs"
+          >
+            Actualiser
+          </button>
         </div>
       </div>
 
-      {/* Row 1: 4-Column Bento Cards */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-12">
-        <div className="xl:col-span-3">
+      {/* KPI row */}
+      <div className="tb-bento md:grid-cols-4 gap-5">
+        <div className="tb-stat-card tb-stat-card-violet">
+          <span className="tb-stat-label">Commandes payées</span>
+          <span className="tb-stat-value">{paidOrders.length}</span>
+          <span className="tb-stat-sub">{paidRatePct}% du total</span>
+          <div className="tb-stat-icon tb-stat-icon-violet"><CreditCard className="h-5 w-5" /></div>
+        </div>
+        <div className="tb-stat-card tb-stat-card-emerald">
+          <span className="tb-stat-label">Chiffre d'affaires</span>
+          <span className="tb-stat-value">{formatAriary(paidRevenue)}</span>
+          <span className="tb-stat-sub">{fulfillmentPct}% traitées</span>
+          <div className="tb-stat-icon tb-stat-icon-emerald"><ShoppingCart className="h-5 w-5" /></div>
+        </div>
+        <div className="tb-stat-card tb-stat-card-amber">
+          <span className="tb-stat-label">En attente</span>
+          <span className="tb-stat-value">{pendingOrders.length}</span>
+          <span className="tb-stat-sub">À traiter</span>
+          <div className="tb-stat-icon tb-stat-icon-amber"><Clock className="h-5 w-5" /></div>
+        </div>
+        <div className="tb-stat-card tb-stat-card-cyan">
+          <span className="tb-stat-label">Alertes stock</span>
+          <span className="tb-stat-value">{lowStock}</span>
+          <span className="tb-stat-sub">{healthyStockPct}% sain</span>
+          <div className="tb-stat-icon tb-stat-icon-cyan"><Boxes className="h-5 w-5" /></div>
+        </div>
+      </div>
+
+      {/* Charts row */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
           <DashLineChartCard
             title="Flux Commandes"
             actionLabel="Détails"
@@ -894,48 +1044,7 @@ const DashboardSection: React.FC<{
             points={orderLinePoints}
           />
         </div>
-
-        <div
-          className={`${isSuperadmin ? 'tb-dash-spotlight-violet' : 'tb-dash-spotlight'} flex flex-col justify-between p-5 xl:col-span-3`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className={`flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm ${
-                isSuperadmin ? 'text-[#6D28D9]' : 'text-[#3B6AF7]'
-              }`}
-            >
-              <BarChart3 className="h-5 w-5" />
-            </span>
-            <button
-              type="button"
-              onClick={currentSpot.action}
-              className={`rounded-full bg-white px-3.5 py-1.5 text-[11px] font-bold shadow-sm transition-transform hover:scale-[1.02] ${
-                isSuperadmin ? 'text-[#6D28D9]' : 'text-[#2563EB]'
-              }`}
-            >
-              {currentSpot.tag}
-            </button>
-          </div>
-          <div className="mt-4">
-            <h2 className="font-display text-base font-bold text-white">{currentSpot.title}</h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#DBEAFE]">{currentSpot.body}</p>
-          </div>
-          <div className="mt-4 flex items-center gap-1.5">
-            {spotlightCards.map((c, idx) => (
-              <button
-                key={c.tag}
-                type="button"
-                aria-label={c.tag}
-                onClick={() => setSpotIdx(idx)}
-                className={`h-1.5 flex-1 rounded-full transition-all ${
-                  spotIdx % spotlightCards.length === idx ? 'bg-white' : 'bg-white/35 hover:bg-white/60'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="xl:col-span-3">
+        <div className="lg:col-span-5">
           <DashTrendAreaCard
             title="Chiffre d’Affaires"
             headlineValue={formatAriary(paidRevenue)}
@@ -957,67 +1066,73 @@ const DashboardSection: React.FC<{
             onMore={() => onSelectModule('pos_reports')}
           />
         </div>
+      </div>
 
-        {/* Operational Progress Card (Mirrors Screenshot "Checkup progress") */}
-        <div className="tb-dash-card tb-dash-card-hover flex flex-col justify-between p-5 xl:col-span-3">
+      {/* Performance bar + operations */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <DashCapsuleBarChartCard
+            title="Rapport Performance Ventes"
+            actionLabel="Rapports POS"
+            onAction={() => onSelectModule('pos_reports')}
+            legendLeft="Référence"
+            legendRight="Encaissé"
+            items={storeRevenueBars}
+          />
+        </div>
+        <div className="lg:col-span-5 tb-dash-card flex flex-col justify-between p-5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">
-              Avancement Opérations
-            </h3>
+            <h3 className="font-display text-sm font-bold text-[#4C1D95] dark:text-violet-200">Avancement Opérations</h3>
             <button
               type="button"
               onClick={() => onSelectModule(isSuperadmin ? 'subscriptions' : 'stock')}
-              aria-label="Voir le détail des opérations"
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#E8EDF5] text-xs font-bold text-slate-400 hover:bg-[#F4F7FC] hover:text-[#2563EB] dark:border-slate-700 dark:hover:bg-slate-800"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-violet-200/60 text-xs font-bold text-violet-500 hover:bg-violet-50 hover:text-violet-700 dark:border-violet-900/30 dark:text-violet-400 dark:hover:bg-violet-900/20"
             >
               •••
             </button>
           </div>
-
           <div className="mt-4 space-y-4">
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#3B6AF7] dark:bg-blue-950/70 dark:text-blue-400">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3E8FF] text-[#8b5cf6] dark:bg-violet-900/30 dark:text-violet-400">
                 <Boxes className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#0A2540] dark:text-slate-100">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#4C1D95] dark:text-violet-200">
                   <span className="truncate">{isSuperadmin ? 'Boutiques actives' : 'Stocks disponibles'}</span>
-                  <span className="ml-2 tabular-nums text-[#3B6AF7] dark:text-blue-400">
+                  <span className="ml-2 tabular-nums text-[#8b5cf6] dark:text-violet-400">
                     {isSuperadmin ? '100%' : `${healthyStockPct}%`}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#EFF6FF] dark:bg-slate-800">
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F3E8FF] dark:bg-violet-900/30">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA]"
+                    className="h-full rounded-full bg-gradient-to-r from-[#8b5cf6] to-[#ec4899]"
                     style={{ width: `${isSuperadmin ? 100 : Math.max(12, healthyStockPct)}%` }}
                   />
                 </div>
               </div>
             </div>
-
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#3B6AF7] dark:bg-blue-950/70 dark:text-blue-400">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3E8FF] text-[#8b5cf6] dark:bg-violet-900/30 dark:text-violet-400">
                 <Package className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#0A2540] dark:text-slate-100">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#4C1D95] dark:text-violet-200">
                   <span className="truncate">
                     {isSuperadmin ? `Catégories (${snapshot.categories.length})` : 'Expéditions / Prêtes'}
                   </span>
-                  <span className="ml-2 tabular-nums text-[#3B6AF7] dark:text-blue-400">
+                  <span className="ml-2 tabular-nums text-[#8b5cf6] dark:text-violet-400">
                     {isSuperadmin ? `${products.length || snapshot.products.length} fiches` : `${fulfillmentPct}%`}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#EFF6FF] dark:bg-slate-800">
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F3E8FF] dark:bg-violet-900/30">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#3B6AF7] to-[#60A5FA]"
+                    className="h-full rounded-full bg-gradient-to-r from-[#ec4899] to-[#06b6d4]"
                     style={{ width: `${isSuperadmin ? 85 : Math.max(14, fulfillmentPct)}%` }}
                   />
                 </div>
               </div>
             </div>
           </div>
-
           <button
             type="button"
             onClick={() => onSelectModule(isSuperadmin ? 'stores' : 'stock')}
@@ -1028,204 +1143,88 @@ const DashboardSection: React.FC<{
         </div>
       </div>
 
-      {/* Row 2: Staff Identity + Revenue Capsule Bar Chart + Team / Boutiques */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="tb-dash-card flex flex-col justify-between p-5 lg:col-span-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">
-              Profil &amp; Périmètre RBAC
-            </h3>
-            {hasPermission(staffUser, 'users.manage') && (
-              <button
-                type="button"
-                onClick={() => onSelectModule('users')}
-                className="tb-dash-outline-btn px-3 py-1 text-[11px]"
-              >
-                Voir détails
-              </button>
-            )}
+      {/* Recent orders */}
+      <div className="tb-recent-card tb-card">
+        <div className="tb-section-head">
+          <div className="tb-title">
+            <ShoppingCart className="h-5 w-5" />
+            <div>
+              <h2>Commandes récentes</h2>
+              <p>Dernières transactions sur vos canaux</p>
+            </div>
           </div>
-
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[#F8FAFC] p-3.5 dark:bg-slate-800/70">
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold text-white ${
-                  isSuperadmin
-                    ? 'bg-gradient-to-br from-[#6D28D9] to-[#8B5CF6]'
-                    : 'bg-gradient-to-br from-[#2563EB] to-[#60A5FA]'
-                }`}
-              >
-                {initials || 'ST'}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">
-                  {staffUser.name}
-                </p>
-                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                  {staffUser.role} · {staffUser.email}
-                </p>
-              </div>
-            </div>
-            {/* Compact Staff Access Pass Matrix (Mirrors Screenshot QR Element) */}
-            <svg
-              aria-label={`Badge accès ${staffUser.role}`}
-              viewBox="0 0 28 28"
-              className="h-10 w-10 shrink-0 rounded-lg border border-[#E2E8F0] bg-white p-1 text-[#0A2540] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            >
-              <rect x="2" y="2" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
-              <rect x="4.5" y="4.5" width="3" height="3" fill="currentColor" />
-              <rect x="18" y="2" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
-              <rect x="20.5" y="4.5" width="3" height="3" fill="currentColor" />
-              <rect x="2" y="18" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
-              <rect x="4.5" y="20.5" width="3" height="3" fill="currentColor" />
-              <rect x="13" y="4" width="2.5" height="2.5" fill="currentColor" />
-              <rect x="13" y="13" width="3" height="3" fill="#3B6AF7" />
-              <rect x="18" y="14" width="3" height="3" fill="currentColor" />
-              <rect x="14" y="19" width="3" height="3" fill="currentColor" />
-              <rect x="20" y="20" width="5" height="5" fill="#3B6AF7" />
-            </svg>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-4 text-xs">
-            <div>
-              <p className="text-[11px] text-slate-400">Boutiques affectées</p>
-              <p className="mt-0.5 font-semibold tabular-nums text-[#0A2540] dark:text-slate-100">
-                {staffUser.storeIds.length} enseigne(s)
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-400">Clients CRM</p>
-              <p className="mt-0.5 font-semibold tabular-nums text-[#0A2540] dark:text-slate-100">
-                {customers.length} fiches
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-400">Permissions RBAC</p>
-              <p className="mt-0.5 font-semibold tabular-nums text-[#2563EB] dark:text-blue-400">
-                {staffUser.permissions.length} actives
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-400">Alertes seuil stock</p>
-              <p
-                className={`mt-0.5 font-semibold tabular-nums ${
-                  lowStock > 0 ? 'text-[#EA580C] dark:text-orange-400' : 'text-[#16A34A] dark:text-emerald-400'
-                }`}
-              >
-                {lowStock} alerte(s)
-              </p>
-            </div>
+          <div className="tb-section-actions">
+            <button type="button" onClick={() => onSelectModule('orders')} className="tb-btn-secondary px-3 py-1.5 text-xs">
+              Voir tout
+            </button>
           </div>
         </div>
-
-        <div className="lg:col-span-5">
-          <DashCapsuleBarChartCard
-            title="Rapport Performance Ventes"
-            actionLabel="Rapports POS"
-            onAction={() => onSelectModule('pos_reports')}
-            legendLeft="Référence"
-            legendRight="Encaissé"
-            items={storeRevenueBars}
-          />
-        </div>
-
-        {/* Team / Boutiques Directory (Mirrors Screenshot "My Doctor") */}
-        <div className="tb-dash-card flex flex-col justify-between p-5 lg:col-span-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">
-              {rosterTab === 'team' && users.length > 0 ? 'Équipe active' : 'Boutiques gérées'}
-            </h3>
-            <div className="flex items-center gap-1.5">
-              {users.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setRosterTab((t) => (t === 'stores' ? 'team' : 'stores'))}
-                  className="tb-dash-outline-btn px-2.5 py-1 text-[11px]"
-                >
-                  {rosterTab === 'stores' ? 'Équipe' : 'Boutiques'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectModule(
-                    rosterTab === 'team' && hasPermission(staffUser, 'users.manage')
-                      ? 'users'
-                      : isSuperadmin
-                        ? 'stores'
-                        : 'orders',
-                  )
-                }
-                className="tb-dash-outline-btn px-2.5 py-1 text-[11px]"
-              >
-                Voir
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-2.5">
-            {rosterTab === 'team' && users.length > 0
-              ? users.slice(0, 3).map((member) => {
-                  const mInitials = member.name
-                    .split(' ')
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((p) => p[0]?.toUpperCase() ?? '')
-                    .join('');
-                  return (
-                    <div
-                      key={member.id}
-                      className="flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-[#F4F7FC] dark:hover:bg-slate-800/70"
+        <div className="tb-table-wrap">
+          <table className="tb-table-recent">
+            <thead>
+              <tr>
+                <th>Commande</th>
+                <th>Client</th>
+                <th>Canal</th>
+                <th>Statut</th>
+                <th>Paiement</th>
+                <th>Montant</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredOrders.slice(0, 6).map((o) => (
+                <tr key={o.orderNumber}>
+                  <td className="font-semibold text-[#4C1D95] dark:text-violet-200">{o.orderNumber}</td>
+                  <td>{o.customerName}</td>
+                  <td>
+                    <span
+                      className={`tb-pill ${
+                        o.source === 'marketplace'
+                          ? 'tb-pill-pending'
+                          : o.source === 'pos'
+                            ? 'tb-pill-ready'
+                            : 'tb-pill-info'
+                      }`}
                     >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] font-display text-xs font-bold text-[#2563EB] dark:bg-blue-950/70 dark:text-blue-300">
-                        {mInitials || 'EM'}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[#0A2540] dark:text-slate-100">{member.name}</p>
-                        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {member.role} · {member.storeIds.length} boutique(s)
-                        </p>
-                      </div>
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
-                    </div>
-                  );
-                })
-              : (scopedStores.length > 0 ? scopedStores : snapshot.stores).slice(0, 3).map((st) => (
-                  <div
-                    key={st.id}
-                    className="flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-[#F4F7FC] dark:hover:bg-slate-800/70"
-                  >
-                    <img
-                      src={st.image}
-                      alt={st.name}
-                      referrerPolicy="no-referrer"
-                      className="h-10 w-10 shrink-0 rounded-full border border-[#E8EDF5] object-cover dark:border-slate-700"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-[#0A2540] dark:text-slate-100">{st.name}</p>
-                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {st.city} · {st.specialty}
-                      </p>
-                    </div>
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
-                  </div>
-                ))}
-          </div>
+                      {o.source}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`tb-pill ${
+                        o.status === 'completed'
+                          ? 'tb-pill-completed'
+                          : o.status === 'ready'
+                            ? 'tb-pill-ready'
+                            : 'tb-pill-pending'
+                      }`}
+                    >
+                      {o.status}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`tb-pill ${o.paymentStatus === 'paid' ? 'tb-pill-paid' : 'tb-pill-pending'}`}
+                    >
+                      {o.paymentStatus}
+                    </span>
+                  </td>
+                  <td className="font-semibold tabular-nums text-[#4C1D95] dark:text-violet-200">
+                    {formatAriary(o.totalAmount)}
+                  </td>
+                </tr>
+              ))}
+              {filteredOrders.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="text-center text-slate-400 text-xs py-4">
+                    Aucune commande récente
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
-
-      {/* Row 3: Calendrier des promotions (Campagnes marketing & Ventes flash) */}
-      {hasPermission(staffUser, 'reports.view') && (
-        <PromoCalendar
-          promotions={promotions}
-          stores={snapshot.stores}
-          staffUser={staffUser}
-          canManage={canManagePromotions}
-          onReload={onReloadPromotions}
-          onNotify={onNotify}
-          onExpandModule={() => onSelectModule('promotions')}
-        />
-      )}
     </div>
   );
 };
@@ -1249,6 +1248,44 @@ const CategoriesSection: React.FC<{
   const [newCode, setNewCode] = useState('');
   const [newParentId, setNewParentId] = useState('');
   const [newSupportsSize, setNewSupportsSize] = useState(false);
+
+  // Helper : chemin hiérarchique complet d'une catégorie
+  const getCategoryPath = useCallback(
+    (catId: string): Category[] => {
+      const path: Category[] = [];
+      let current = categories.find((c) => c.id === catId);
+      const visited = new Set<string>();
+      while (current && !visited.has(current.id)) {
+        visited.add(current.id);
+        path.unshift(current);
+        current = current.parentId ? categories.find((c) => c.id === current!.parentId) : undefined;
+      }
+      return path;
+    },
+    [categories],
+  );
+
+  // Helper : vérifier si candidateId est un descendant de ancestorId (ou identique)
+  const isDescendant = useCallback(
+    (ancestorId: string, candidateId: string): boolean => {
+      if (ancestorId === candidateId) return true;
+      const visited = new Set<string>();
+      let current = categories.find((c) => c.id === candidateId);
+      while (current && !visited.has(current.id)) {
+        visited.add(current.id);
+        if (current.parentId === ancestorId) return true;
+        current = current.parentId ? categories.find((c) => c.id === current!.parentId) : undefined;
+      }
+      return false;
+    },
+    [categories],
+  );
+
+  // Catégories valides comme parent (pas soi-même, pas un descendant)
+  const validParentOptions = useMemo(() => {
+    if (!newParentId) return categories;
+    return categories.filter((c) => !isDescendant(newParentId, c.id));
+  }, [categories, newParentId, isDescendant]);
 
   const prodCountByCat = useMemo(() => {
     const map = new Map<string, number>();
@@ -1342,7 +1379,7 @@ const CategoriesSection: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0A2540]">Catégories ({categories.length})</h1>
+          <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Catégories ({categories.length})</h1>
           <p className="text-sm text-slate-600">
             Arborescence hiérarchique, héritage d’attributs, SEO, canaux et validation de dépendances.
           </p>
@@ -1352,16 +1389,16 @@ const CategoriesSection: React.FC<{
           <button
             type="button"
             onClick={() => setViewMode(viewMode === 'table' ? 'tree' : 'table')}
-            className="rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0A2540] transition-colors hover:bg-[#EFF6FF]"
+            className="rounded-[12px] border border-[#E9D7FF] bg-white px-3.5 py-2 text-xs font-semibold text-[#4C1D95] transition-colors hover:bg-[#FAF5FF]"
           >
             {viewMode === 'table' ? 'Vue arborescente' : 'Vue tableau'}
           </button>
           <button
             type="button"
             onClick={exportCsv}
-            className="inline-flex items-center gap-1.5 rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0A2540] transition-colors hover:bg-[#EFF6FF]"
+            className="inline-flex items-center gap-1.5 rounded-[12px] border border-[#E9D7FF] bg-white px-3.5 py-2 text-xs font-semibold text-[#4C1D95] transition-colors hover:bg-[#FAF5FF]"
           >
-            <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+            <Download className="h-3.5 w-3.5 text-[#4C1D95]" />
             Exporter CSV
           </button>
           {canManage && (
@@ -1379,7 +1416,7 @@ const CategoriesSection: React.FC<{
 
       {showCreate && canManage && (
         <form onSubmit={handleCreateCategory} className="tb-dash-card border-[#DBEAFE] p-5">
-          <h2 className="text-sm font-bold text-[#0A2540]">Créer une catégorie</h2>
+          <h2 className="text-sm font-bold text-[#4C1D95]">Créer une catégorie</h2>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
             <input
               type="text"
@@ -1403,7 +1440,7 @@ const CategoriesSection: React.FC<{
               className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
             >
               <option value="">Racine (niveau 0)</option>
-              {categories
+              {validParentOptions
                 .filter((c) => c.level < 2)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1421,12 +1458,39 @@ const CategoriesSection: React.FC<{
               Tailles (vêtements/chaussures)
             </label>
           </div>
+
+          {/* Aperçu du chemin hiérarchique */}
           {newName && (
-            <p className="mt-3 text-xs text-slate-500">
-              Résumé avant enregistrement : Slug généré <span className="font-mono">{slugify(newName)}</span> · Canaux
-              par défaut : POS, Web, Mobile, Marketplace.
-            </p>
+            <div className="mt-3 rounded-xl bg-[#F8FAFC] dark:bg-slate-800/50 px-4 py-3">
+              <p className="text-[10px] font-bold text-slate-500 uppercase mb-1">Aperçu du chemin</p>
+              <div className="flex flex-wrap items-center gap-1 text-xs font-semibold text-[#0A2540] dark:text-slate-100">
+                {newParentId ? (
+                  <>
+                    {getCategoryPath(newParentId).map((c, idx, arr) => (
+                      <React.Fragment key={c.id}>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCat(c)}
+                          className="hover:text-[#3B6AF7] hover:underline transition-colors"
+                        >
+                          {c.name}
+                        </button>
+                        {idx < arr.length - 1 && (
+                          <ChevronRight className="h-3 w-3 text-slate-400 shrink-0" />
+                        )}
+                      </React.Fragment>
+                    ))}
+                    <ChevronRight className="h-3 w-3 text-slate-400 shrink-0" />
+                  </>
+                ) : null}
+                <span className="text-[#3B6AF7] font-bold">{newName}</span>
+              </div>
+              <p className="mt-1.5 text-[10px] text-slate-500">
+                Slug généré : <span className="font-mono">{slugify(newName)}</span> · Canaux par défaut : POS, Web, Mobile, Marketplace.
+              </p>
+            </div>
           )}
+
           <div className="mt-3 flex justify-end gap-2">
             <button
               type="button"
@@ -1445,19 +1509,19 @@ const CategoriesSection: React.FC<{
       {/* Filters */}
       <div className="tb-dash-card flex flex-wrap items-center gap-3 p-4">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#2563EB]" />
+          <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#4C1D95]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Rechercher par nom, code ou slug..."
-            className="w-full rounded-[12px] border border-[#E2E8F0] py-1.5 pr-3 pl-8 text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none"
+            className="w-full rounded-[12px] border border-[#E9D7FF] py-1.5 pr-3 pl-8 text-xs text-[#4C1D95] focus:border-[#4C1D95] focus:outline-none"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | CategoryStatus)}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-1.5 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-1.5 text-xs text-[#4C1D95]"
         >
           <option value="all">Tous statuts</option>
           <option value="active">Actives</option>
@@ -1467,7 +1531,7 @@ const CategoriesSection: React.FC<{
         <select
           value={levelFilter}
           onChange={(e) => setLevelFilter(e.target.value)}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-1.5 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-1.5 text-xs text-[#4C1D95]"
         >
           <option value="all">Tous niveaux</option>
           <option value="0">Niveau 0 (Racines)</option>
@@ -1477,7 +1541,7 @@ const CategoriesSection: React.FC<{
         <select
           value={hasProductsFilter}
           onChange={(e) => setHasProductsFilter(e.target.value as 'all' | 'yes' | 'no')}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-1.5 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-1.5 text-xs text-[#4C1D95]"
         >
           <option value="all">Avec ou sans produits</option>
           <option value="yes">Avec produits</option>
@@ -1492,14 +1556,14 @@ const CategoriesSection: React.FC<{
               <div
                 key={c.id}
                 style={{ paddingLeft: `${c.level * 24}px` }}
-                className="flex items-center justify-between border-b border-[#E2E8F0] py-2 text-xs last:border-b-0"
+                className="flex items-center justify-between border-b border-[#E9D7FF] py-2 text-xs last:border-b-0"
               >
                 <div>
                   <span className="font-mono text-slate-400">{c.code}</span>{' '}
-                  <span className="font-semibold text-[#0A2540]">{c.name}</span>{' '}
+                  <span className="font-semibold text-[#4C1D95]">{c.name}</span>{' '}
                   <span className="text-slate-400">/{c.slug}</span>
                 </div>
-                <span className="tabular-nums font-medium text-[#2563EB]">{prodCountByCat.get(c.id) ?? 0} produit(s)</span>
+                <span className="tabular-nums font-medium text-[#4C1D95]">{prodCountByCat.get(c.id) ?? 0} produit(s)</span>
               </div>
             ))}
           </div>
@@ -1507,7 +1571,7 @@ const CategoriesSection: React.FC<{
       ) : (
         <div className="tb-dash-card overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+            <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
               <tr>
                 <th className="px-4 py-3 font-bold">Code</th>
                 <th className="px-4 py-3 font-bold">Nom &amp; Slug</th>
@@ -1519,14 +1583,14 @@ const CategoriesSection: React.FC<{
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {filtered.map((c) => (
-                <tr key={c.id} className="transition-colors hover:bg-[#EFF6FF]/40">
+                <tr key={c.id} className="transition-colors hover:bg-[#FAF5FF]/40">
                   <td className="px-4 py-2.5 font-mono text-slate-600">{c.code}</td>
                   <td className="px-4 py-2.5">
-                    <p className="font-semibold text-[#0A2540]">{c.name}</p>
+                    <p className="font-semibold text-[#4C1D95]">{c.name}</p>
                     <p className="font-mono text-[11px] text-slate-400">/{c.slug}</p>
                   </td>
                   <td className="px-4 py-2.5 tabular-nums text-slate-600">Niv. {c.level}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-[#0A2540]">
+                  <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-[#4C1D95]">
                     {prodCountByCat.get(c.id) ?? 0}
                   </td>
                   <td className="px-4 py-2.5">
@@ -1547,7 +1611,7 @@ const CategoriesSection: React.FC<{
                       <button
                         type="button"
                         onClick={() => setPreviewCat(c)}
-                        className="text-[#2563EB] hover:underline"
+                        className="text-[#4C1D95] hover:underline"
                       >
                         Aperçu
                       </button>
@@ -1588,17 +1652,17 @@ const CategoriesSection: React.FC<{
       )}
 
       {previewCat && (
-        <div className="tb-dash-card border-[#DBEAFE] bg-[#EFF6FF]/60 p-5">
+        <div className="tb-dash-card border-[#C4B5FD] bg-[#FAF5FF]/60 p-5">
           <div className="flex items-start justify-between">
             <div>
-              <h3 className="font-display text-base font-bold text-[#0A2540]">
+              <h3 className="font-display text-base font-bold text-[#4C1D95]">
                 Prévisualisation : {previewCat.name}
               </h3>
               <p className="text-xs text-slate-600">
                 SEO : {previewCat.seoTitle} · Canaux : {previewCat.channels.join(', ')}
               </p>
             </div>
-            <button type="button" onClick={() => setPreviewCat(null)} className="text-slate-400 hover:text-[#0A2540]">
+            <button type="button" onClick={() => setPreviewCat(null)} className="text-slate-400 hover:text-[#4C1D95]">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -1713,7 +1777,7 @@ const ProductsSection: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0A2540]">Produits ({products.length})</h1>
+          <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Produits ({products.length})</h1>
           <p className="text-sm text-slate-600">
             Gestion des fiches produits, variantes ({variants.length}), codes-barres et canaux de publication.
           </p>
@@ -1731,132 +1795,63 @@ const ProductsSection: React.FC<{
       </div>
 
       {showForm && canEdit && (
-        <form onSubmit={handleCreate} className="tb-dash-card border-[#8B5CF6]/40 p-5 space-y-3">
-          <h2 className="text-sm font-bold text-[#0A2540]">Création produit</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <input
-              type="text"
-              required
-              placeholder="Nom produit"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
-            />
-            <input
-              type="text"
-              required
-              placeholder="Marque"
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
-            />
-            <select
-              value={storeId}
-              onChange={(e) => setStoreId(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
-            >
-              {stores
-                .filter((s) => staffUser.storeIds.includes(s.id))
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-            </select>
-            <select
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              required
-              placeholder="SKU (ex: TB-NEW-01)"
-              value={sku}
-              onChange={(e) => setSku(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs font-mono text-[#0A2540]"
-            />
-            <input
-              type="text"
-              required
-              placeholder="Référence (ex: REF-9001)"
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs font-mono text-[#0A2540]"
-            />
-            <input
-              type="number"
-              required
-              placeholder="Prix (Ar)"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs tabular-nums text-[#0A2540]"
-            />
-            <input
-              type="text"
-              placeholder="Couleur / Édition"
-              value={color}
-              onChange={(e) => setColor(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
-            />
-            <input
-              type="number"
-              placeholder="Stock initial"
-              value={initialStock}
-              onChange={(e) => setInitialStock(e.target.value)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs tabular-nums text-[#0A2540]"
-            />
-          </div>
-          {allowSizes ? (
-            <input
-              type="text"
-              placeholder="Taille (ex: M, L, 41 — Vêtements/Chaussures uniquement)"
-              value={size}
-              onChange={(e) => setSize(e.target.value)}
-              className="w-full rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540] sm:w-80"
-            />
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              Tailles désactivées pour cette catégorie (réservées exclusivement aux vêtements et chaussures).
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+        <div className="tb-dash-card border-[#8B5CF6]/40 p-5">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="text-sm font-bold text-[#4C1D95]">Création produit</h2>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-[12px] border border-[#E2E8F0] px-3 py-1.5 text-xs font-medium"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[#F8FAFC] transition-colors"
             >
-              Annuler
-            </button>
-            <button type="submit" className="tb-active-btn rounded-[12px] px-4 py-1.5 text-xs font-semibold">
-              Créer le produit
+              Fermer
             </button>
           </div>
-        </form>
+          <ProductWizard
+            staffUser={staffUser}
+            stores={stores}
+            categories={categories}
+            onSave={async (product, variants, initialStock) => {
+              await apiRequest('/products', {
+                method: 'POST',
+                body: JSON.stringify({
+                  product: {
+                    ...product,
+                    published: (product as any).published ?? false,
+                    status: (product as any).status ?? 'draft',
+                  },
+                  variants: variants.length > 0 ? variants : undefined,
+                  initialStock,
+                }),
+              });
+              setShowForm(false);
+              setName('');
+              setSku('');
+              setReference('');
+              setBrand('');
+              await onReload();
+              onNotify({ type: 'ok', text: 'Produit créé avec succès.' });
+            }}
+            onCancel={() => setShowForm(false)}
+          />
+        </div>
       )}
 
       <div className="tb-dash-card p-4">
         <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#2563EB]" />
+          <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#4C1D95]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filtrer produits par nom, SKU, marque..."
-            className="w-full rounded-[12px] border border-[#E2E8F0] py-1.5 pr-3 pl-8 text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none"
+            className="w-full rounded-[12px] border border-[#E9D7FF] py-1.5 pr-3 pl-8 text-xs text-[#4C1D95] focus:border-[#4C1D95] focus:outline-none"
           />
         </div>
       </div>
 
       <div className="tb-dash-card overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+          <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
             <tr>
               <th className="px-4 py-3 font-bold">SKU / Réf.</th>
               <th className="px-4 py-3 font-bold">Produit</th>
@@ -1868,14 +1863,14 @@ const ProductsSection: React.FC<{
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
             {filtered.slice(0, 40).map((p) => (
-              <tr key={p.id} className="transition-colors hover:bg-[#EFF6FF]/40">
+              <tr key={p.id} className="transition-colors hover:bg-[#FAF5FF]/40">
                 <td className="px-4 py-2.5 font-mono text-slate-600">{p.sku}</td>
                 <td className="px-4 py-2.5">
-                  <p className="font-semibold text-[#0A2540]">{p.name}</p>
+                  <p className="font-semibold text-[#4C1D95]">{p.name}</p>
                   <p className="text-[11px] text-slate-400">{p.brand}</p>
                 </td>
                 <td className="px-4 py-2.5 text-slate-600">{p.type}</td>
-                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[#0A2540]">{formatAriary(p.price)}</td>
+                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[#4C1D95]">{formatAriary(p.price)}</td>
                 <td className="px-4 py-2.5">
                   <span
                     className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -1888,7 +1883,7 @@ const ProductsSection: React.FC<{
                 <td className="px-4 py-2.5 text-right">
                   {canEdit && (
                     <div className="inline-flex items-center gap-2.5 font-semibold">
-                      <button type="button" onClick={() => togglePublish(p)} className="text-[#2563EB] hover:underline">
+                      <button type="button" onClick={() => togglePublish(p)} className="text-[#4C1D95] hover:underline">
                         <Eye className="inline h-3.5 w-3.5 mr-0.5" />
                         {p.published ? 'Masquer' : 'Publier'}
                       </button>
@@ -1951,7 +1946,7 @@ const StockSection: React.FC<{
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#0A2540]">Stock &amp; Mouvements</h1>
+        <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Stock &amp; Mouvements</h1>
         <p className="text-sm text-slate-600">
           Stock disponible, réservé, en réception et bloqué par boutique et variante (aucun stock fictif numérique).
         </p>
@@ -1962,7 +1957,7 @@ const StockSection: React.FC<{
           <select
             value={variantId || stock[0]?.variantId}
             onChange={(e) => setVariantId(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540] sm:col-span-2"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95] sm:col-span-2"
           >
             {stock.slice(0, 40).map((s) => {
               const p = prodMap.get(s.productId);
@@ -1977,7 +1972,7 @@ const StockSection: React.FC<{
           <select
             value={type}
             onChange={(e) => setType(e.target.value as StockMovement['type'])}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           >
             <option value="in">Entrée (+)</option>
             <option value="out">Sortie (-)</option>
@@ -1989,7 +1984,7 @@ const StockSection: React.FC<{
             min={1}
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs tabular-nums text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs tabular-nums text-[#4C1D95]"
           />
           <button
             type="submit"
@@ -2002,7 +1997,7 @@ const StockSection: React.FC<{
 
       <div className="tb-dash-card overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+          <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
             <tr>
               <th className="px-4 py-3 font-bold">Produit / Variante</th>
               <th className="px-4 py-3 font-bold">Boutique</th>
@@ -2014,9 +2009,9 @@ const StockSection: React.FC<{
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
             {stock.slice(0, 30).map((s) => (
-              <tr key={s.id} className="transition-colors hover:bg-[#EFF6FF]/40">
+              <tr key={s.id} className="transition-colors hover:bg-[#FAF5FF]/40">
                 <td className="px-4 py-2.5">
-                  <p className="font-semibold text-[#0A2540]">{prodMap.get(s.productId)?.name}</p>
+                  <p className="font-semibold text-[#4C1D95]">{prodMap.get(s.productId)?.name}</p>
                   <p className="text-[11px] text-slate-400">{varMap.get(s.variantId)?.name}</p>
                 </td>
                 <td className="px-4 py-2.5 text-slate-600">{storeMap.get(s.storeId)?.name}</td>
@@ -2041,12 +2036,12 @@ const StockSection: React.FC<{
       </div>
 
       <div className="tb-dash-card p-5">
-        <h3 className="text-sm font-bold text-[#0A2540]">Derniers mouvements ({movements.length})</h3>
+        <h3 className="text-sm font-bold text-[#4C1D95]">Derniers mouvements ({movements.length})</h3>
         <div className="mt-3 space-y-2 text-xs">
           {movements.slice(0, 8).map((m) => (
-            <div key={m.id} className="flex items-center justify-between border-b border-[#E2E8F0] pb-2 last:border-b-0">
+            <div key={m.id} className="flex items-center justify-between border-b border-[#E9D7FF] pb-2 last:border-b-0">
               <span>
-                <span className="font-mono font-bold text-[#0A2540]">{m.reference}</span> · {m.type} ({m.quantity}) ·{' '}
+                <span className="font-mono font-bold text-[#4C1D95]">{m.reference}</span> · {m.type} ({m.quantity}) ·{' '}
                 {m.note}
               </span>
               <span className="text-slate-400">{m.userName}</span>
@@ -2110,7 +2105,7 @@ const OrdersSection: React.FC<{
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#0A2540]">Commandes &amp; Paiements ({orders.length})</h1>
+        <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Commandes &amp; Paiements ({orders.length})</h1>
         <p className="text-sm text-slate-600">
           Ventilation multi-boutiques, confirmation séparée des paiements, avancement et avoirs.
         </p>
@@ -2123,7 +2118,7 @@ const OrdersSection: React.FC<{
       ) : (
         <div className="tb-dash-card overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+            <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
               <tr>
                 <th className="px-4 py-3 font-bold">N° Commande</th>
                 <th className="px-4 py-3 font-bold">Client</th>
@@ -2136,11 +2131,11 @@ const OrdersSection: React.FC<{
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {orders.map((o) => (
-                <tr key={o.id} className="transition-colors hover:bg-[#EFF6FF]/40">
-                  <td className="px-4 py-3 font-mono font-bold text-[#0A2540]">{o.orderNumber}</td>
+                <tr key={o.id} className="transition-colors hover:bg-[#FAF5FF]/40">
+                  <td className="px-4 py-3 font-mono font-bold text-[#4C1D95]">{o.orderNumber}</td>
                   <td className="px-4 py-3">{o.customerName}</td>
                   <td className="px-4 py-3 text-slate-600">{o.storeAllocations.map((a) => a.storeName).join(', ')}</td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0A2540]">
+                  <td className="px-4 py-3 text-right font-bold tabular-nums text-[#4C1D95]">
                     {formatAriary(o.totalAmount)}
                   </td>
                   <td className="px-4 py-3">
@@ -2149,7 +2144,7 @@ const OrdersSection: React.FC<{
                         value={o.status}
                         aria-label={`Statut commande ${o.orderNumber}`}
                         onChange={(e) => void handleStatusChange(o, e.target.value as OrderStatus)}
-                        className="rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-semibold text-[#0A2540]"
+                        className="rounded-lg border border-[#E9D7FF] bg-white px-2 py-1 text-[11px] font-semibold text-[#4C1D95]"
                       >
                         <option value="pending">pending</option>
                         <option value="confirmed">confirmed</option>
@@ -2184,7 +2179,7 @@ const OrdersSection: React.FC<{
                           <button
                             type="button"
                             onClick={() => handleConfirmPayment(o)}
-                            className="text-[#2563EB] hover:underline"
+                            className="text-[#4C1D95] hover:underline"
                           >
                             Confirmer paiement
                           </button>
@@ -2252,7 +2247,7 @@ const CustomersSection: React.FC<{
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#0A2540]">CRM Clients ({customers.length})</h1>
+        <h1 className="font-display text-2xl font-bold text-[#4C1D95]">CRM Clients ({customers.length})</h1>
         <p className="text-sm text-slate-600">
           Fiches particuliers/professionnels, adresses multiples, détection de doublons et fusion contrôlée.
         </p>
@@ -2263,7 +2258,7 @@ const CustomersSection: React.FC<{
           <h3 className="text-xs font-bold text-[#F97316]">Doublons détectés ({duplicates.length})</h3>
           <div className="mt-2 space-y-2 text-xs">
             {duplicates.map((d, idx) => (
-              <div key={idx} className="flex items-center justify-between text-[#0A2540]">
+              <div key={idx} className="flex items-center justify-between text-[#4C1D95]">
                 <span>
                   {d.primary.name} ↔ {d.duplicate.name} ({d.reason})
                 </span>
@@ -2288,26 +2283,26 @@ const CustomersSection: React.FC<{
             placeholder="Nom / Raison sociale"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <input
             type="email"
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <input
             type="tel"
             placeholder="Téléphone"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <select
             value={type}
             onChange={(e) => setType(e.target.value as 'individual' | 'business')}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           >
             <option value="individual">Particulier</option>
             <option value="business">Professionnel</option>
@@ -2323,7 +2318,7 @@ const CustomersSection: React.FC<{
 
       <div className="tb-dash-card overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+          <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
             <tr>
               <th className="px-4 py-3 font-bold">Client</th>
               <th className="px-4 py-3 font-bold">Contact</th>
@@ -2335,14 +2330,14 @@ const CustomersSection: React.FC<{
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
             {customers.map((c) => (
-              <tr key={c.id} className="transition-colors hover:bg-[#EFF6FF]/40">
-                <td className="px-4 py-3 font-semibold text-[#0A2540]">{c.name}</td>
+              <tr key={c.id} className="transition-colors hover:bg-[#FAF5FF]/40">
+                <td className="px-4 py-3 font-semibold text-[#4C1D95]">{c.name}</td>
                 <td className="px-4 py-3 text-slate-600">
                   {c.phone} · {c.email}
                 </td>
                 <td className="px-4 py-3 text-slate-600">{c.type === 'business' ? 'Pro' : 'Particulier'}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{c.orderCount}</td>
-                <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0A2540]">
+                <td className="px-4 py-3 text-right font-bold tabular-nums text-[#4C1D95]">
                   {formatAriary(c.totalSpent)}
                 </td>
                 <td className="px-4 py-3">
@@ -2410,7 +2405,7 @@ const PosReportsSection: React.FC<{ sessions: PosSession[]; orders: Order[] }> =
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0A2540]">Caisse, KPI Marketplace &amp; Rapports</h1>
+          <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Caisse, KPI Marketplace &amp; Rapports</h1>
           <p className="text-sm text-slate-600">
             Suivi des encaissements POS, performance recherche, réservations stock et activité B2B / SAV.
           </p>
@@ -2430,13 +2425,13 @@ const PosReportsSection: React.FC<{ sessions: PosSession[]; orders: Order[] }> =
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="tb-dash-card p-4">
               <p className="text-xs text-slate-500">CA confirmé (GMV)</p>
-              <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#0A2540]">
+              <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#4C1D95]">
                 {formatAriary(summary.revenueTotal)}
               </p>
             </div>
             <div className="tb-dash-card p-4">
               <p className="text-xs text-slate-500">Panier moyen</p>
-              <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#2563EB]">
+              <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#4C1D95]">
                 {formatAriary(summary.avgBasket)}
               </p>
             </div>
@@ -2458,7 +2453,7 @@ const PosReportsSection: React.FC<{ sessions: PosSession[]; orders: Order[] }> =
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="tb-dash-card p-4 text-xs">
               <p className="text-slate-500">Réservations panier actives (15 min)</p>
-              <p className="mt-1 font-display text-lg font-bold text-[#0A2540]">{summary.activeReservationsCount}</p>
+              <p className="mt-1 font-display text-lg font-bold text-[#4C1D95]">{summary.activeReservationsCount}</p>
             </div>
             <div className="tb-dash-card p-4 text-xs">
               <p className="text-slate-500">Dossiers SAV ouverts</p>
@@ -2466,13 +2461,13 @@ const PosReportsSection: React.FC<{ sessions: PosSession[]; orders: Order[] }> =
             </div>
             <div className="tb-dash-card p-4 text-xs">
               <p className="text-slate-500">Appels d’offres B2B (RFQ)</p>
-              <p className="mt-1 font-display text-lg font-bold text-[#2563EB]">{summary.b2bRfqsCount}</p>
+              <p className="mt-1 font-display text-lg font-bold text-[#4C1D95]">{summary.b2bRfqsCount}</p>
             </div>
           </div>
 
           {summary.searchAnalytics.topZeroQueries.length > 0 && (
             <div className="tb-dash-card p-4 text-xs">
-              <h2 className="font-bold text-[#0A2540]">Top requêtes sans résultat (opportunités catalogue)</h2>
+              <h2 className="font-bold text-[#4C1D95]">Top requêtes sans résultat (opportunités catalogue)</h2>
               <div className="mt-2 flex flex-wrap gap-2">
                 {summary.searchAnalytics.topZeroQueries.map((item) => (
                   <span
@@ -2492,10 +2487,10 @@ const PosReportsSection: React.FC<{ sessions: PosSession[]; orders: Order[] }> =
         {sessions.map((s) => (
           <div key={s.id} className="tb-dash-card p-5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-[#0A2540]">{s.cashierName}</span>
+              <span className="font-bold text-[#4C1D95]">{s.cashierName}</span>
               <span
                 className={`rounded-[12px] px-2.5 py-0.5 font-semibold ${
-                  s.status === 'open' ? 'bg-emerald-50 text-[#16A34A]' : 'bg-[#EFF6FF] text-[#2563EB]'
+                  s.status === 'open' ? 'bg-emerald-50 text-[#16A34A]' : 'bg-[#FAF5FF] text-[#4C1D95]'
                 }`}
               >
                 {s.status}
@@ -2578,7 +2573,7 @@ const UsersSection: React.FC<{
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#0A2540]">Utilisateurs &amp; Permissions RBAC</h1>
+        <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Utilisateurs &amp; Permissions RBAC</h1>
         <p className="text-sm text-slate-600">
           Gestion des accès par boutique et permissions explicites.
           {staffUser.role === 'SUPERADMIN' && ' Seul le superadmin peut créer un administrateur de boutique.'}
@@ -2593,7 +2588,7 @@ const UsersSection: React.FC<{
             placeholder="Nom complet"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <input
             type="email"
@@ -2601,7 +2596,7 @@ const UsersSection: React.FC<{
             placeholder="email@techboutique.mg"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <input
             type="password"
@@ -2611,12 +2606,12 @@ const UsersSection: React.FC<{
             placeholder="Mot de passe (8+ car., lettres & chiffres)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           />
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as StaffRole)}
-            className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+            className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
           >
             <option value="CASHIER">CASHIER</option>
             <option value="MANAGER">MANAGER</option>
@@ -2625,7 +2620,7 @@ const UsersSection: React.FC<{
         </div>
 
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-[#0A2540]">Boutiques attribuées</p>
+          <p className="mb-1.5 text-xs font-semibold text-[#4C1D95]">Boutiques attribuées</p>
           <div className="flex flex-wrap gap-2">
             {assignableStores.map((s) => {
               const active = selectedStoreIds.includes(s.id);
@@ -2636,8 +2631,8 @@ const UsersSection: React.FC<{
                   onClick={() => toggleStore(s.id)}
                   className={`rounded-[12px] border px-3 py-1.5 text-xs font-medium transition-colors ${
                     active
-                      ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                      : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF]'
+                      ? 'border-[#4C1D95] bg-[#4C1D95] text-white'
+                      : 'border-[#E9D7FF] bg-white text-[#4C1D95] hover:bg-[#FAF5FF]'
                   }`}
                 >
                   {s.name}
@@ -2661,7 +2656,7 @@ const UsersSection: React.FC<{
 
       <div className="tb-dash-card overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+          <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
             <tr>
               <th className="px-4 py-3 font-bold">Nom</th>
               <th className="px-4 py-3 font-bold">Email</th>
@@ -2672,10 +2667,10 @@ const UsersSection: React.FC<{
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
             {users.map((u) => (
-              <tr key={u.id} className="transition-colors hover:bg-[#EFF6FF]/40">
-                <td className="px-4 py-3 font-semibold text-[#0A2540]">{u.name}</td>
+              <tr key={u.id} className="transition-colors hover:bg-[#FAF5FF]/40">
+                <td className="px-4 py-3 font-semibold text-[#4C1D95]">{u.name}</td>
                 <td className="px-4 py-3 font-mono text-slate-600">{u.email}</td>
-                <td className="px-4 py-3 font-bold text-[#2563EB]">{u.role}</td>
+                <td className="px-4 py-3 font-bold text-[#4C1D95]">{u.role}</td>
                 <td className="px-4 py-3 text-slate-600">
                   {u.storeIds.map((id) => storeNameById.get(id) ?? id).join(', ')}
                 </td>
@@ -2697,32 +2692,49 @@ const SuperadminStoresSection: React.FC<{
   const [name, setName] = useState('');
   const [city, setCity] = useState('Antananarivo');
   const [specialty, setSpecialty] = useState('');
+  const [publishing, setPublishing] = useState<Set<string>>(new Set());
 
   async function handleCreateStore(e: React.FormEvent) {
     e.preventDefault();
     try {
       await apiRequest('/stores', {
         method: 'POST',
-        body: JSON.stringify({ name, city, specialty, subscriptionPlan: 'pro' }),
+        body: JSON.stringify({ name, city, specialty, subscriptionPlan: 'trial' }),
       });
       setName('');
       setSpecialty('');
       await onReload();
-      onNotify({ type: 'ok', text: 'Nouvelle boutique créée et activée.' });
+      onNotify({ type: 'ok', text: 'Nouvelle boutique créée (brouillon) — publiez-la pour la rendre visible.' });
     } catch (err) {
       onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur création boutique.' });
+    }
+  }
+
+  async function togglePublish(store: Store) {
+    setPublishing((prev) => new Set([...prev, store.id]));
+    try {
+      await apiRequest(`/stores/${store.id}/publish`, { method: 'PUT' });
+      await onReload();
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur publication.' });
+    } finally {
+      setPublishing((prev) => {
+        const next = new Set(prev);
+        next.delete(store.id);
+        return next;
+      });
     }
   }
 
   return (
     <div className="space-y-6">
       {/* Superadmin theme: Midnight Navy + Violet + Yellow */}
-      <div className="rounded-[16px] bg-gradient-to-r from-[#061A2C] via-[#0A2540] to-[#6D28D9] p-6 text-white shadow-[0_6px_18px_rgba(109,40,217,0.25)]">
+      <div className="rounded-[16px] bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#0891B2] p-6 text-white shadow-[0_6px_18px_rgba(109,40,217,0.25)]">
         <span className="inline-flex rounded-[12px] bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-bold text-[#061A2C]">
           Console Superadmin
         </span>
         <h1 className="mt-2 font-display text-2xl font-bold">Boutiques partenaires ({stores.length})</h1>
-        <p className="mt-1 text-sm text-slate-200">Création, gouvernance et supervision multi-boutiques.</p>
+        <p className="mt-1 text-sm text-slate-200">Création, gouvernance et publication multi-boutiques.</p>
       </div>
 
       <form onSubmit={handleCreateStore} className="tb-dash-card grid grid-cols-1 gap-3 border-[#8B5CF6]/40 p-4 sm:grid-cols-4">
@@ -2732,44 +2744,70 @@ const SuperadminStoresSection: React.FC<{
           placeholder="Nom de la boutique"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
         />
         <input
           type="text"
           placeholder="Ville"
           value={city}
           onChange={(e) => setCity(e.target.value)}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
         />
         <input
           type="text"
           placeholder="Spécialité"
           value={specialty}
           onChange={(e) => setSpecialty(e.target.value)}
-          className="rounded-[12px] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0A2540]"
+          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
         />
         <button
           type="submit"
           className="rounded-[12px] bg-[#6D28D9] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(109,40,217,0.28)] transition-all duration-180 hover:bg-[#5B21B6]"
         >
-          Créer boutique
+          Créer boutique (brouillon)
         </button>
       </form>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {stores.map((s) => (
-          <div key={s.id} className="tb-dash-card tb-dash-card-hover flex items-center justify-between p-4 text-xs">
-            <div>
-              <p className="font-bold text-[#0A2540]">{s.name}</p>
-              <p className="text-slate-500">
-                {s.city} · {s.specialty}
-              </p>
+        {stores.map((s) => {
+          const isPublishing = publishing.has(s.id);
+          return (
+            <div key={s.id} className="tb-dash-card tb-dash-card-hover flex items-center justify-between p-4 text-xs">
+              <div>
+                <p className={`font-bold ${s.published ? 'text-[#4C1D95]' : 'text-[#92400E]'}`}>
+                  {s.name}
+                </p>
+                <p className="text-slate-500">
+                  {s.city} · {s.specialty}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`inline-flex items-center gap-1 rounded-[12px] px-3 py-1 font-bold ${
+                  s.published
+                    ? 'bg-[#D1FAE5] text-[#166534]'
+                    : 'bg-[#FEF3C7] text-[#92400E]'
+                }`}>
+                  {s.published ? 'Publié' : 'Brouillon'}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-[12px] bg-[#061A2C] px-3 py-1 font-bold text-[#FACC15]">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#22C55E]" />
+                  {s.subscriptionPlan}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => togglePublish(s)}
+                  disabled={isPublishing}
+                  className={`rounded-full p-1.5 transition-colors ${
+                    s.published
+                      ? 'text-[#DC2626] hover:bg-red-50'
+                      : 'text-[#16A34A] hover:bg-[#D1FAE5]'
+                  } ${isPublishing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                >
+                  {isPublishing ? '…' : s.published ? 'Dépublier' : 'Publier'}
+                </button>
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-[12px] bg-[#061A2C] px-3 py-1 font-bold text-[#FACC15]">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#22C55E]" />
-              {s.subscriptionPlan}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -2779,6 +2817,47 @@ const SuperadminSubscriptionsSection: React.FC<{
   subscriptions: SubscriptionRecord[];
   onReload: () => Promise<void>;
 }> = ({ subscriptions, onReload }) => {
+  const [editSub, setEditSub] = useState<SubscriptionRecord | null>(null);
+  const [newPlan, setNewPlan] = useState<SubscriptionPlan>('trial');
+  const [newStoreId, setNewStoreId] = useState('');
+  const [newMonthlyFee, setNewMonthlyFee] = useState('0');
+  const [newStatus, setNewStatus] = useState<'trial' | 'active' | 'past_due' | 'suspended'>('trial');
+
+  const planCatalog = useMemo(() => {
+    const map = new Map<SubscriptionPlan, ReturnType<typeof getSubscriptionPlanCatalog>>();
+    for (const p of ['trial', 'essentiel', 'professionnel', 'entreprise'] as const) {
+      map.set(p, getSubscriptionPlanCatalog(p));
+    }
+    return map;
+  }, []);
+
+  async function saveSubscription() {
+    const body: any = {
+      id: editSub?.id,
+      storeId: newStoreId,
+      plan: newPlan,
+      monthlyFee: Number(newMonthlyFee) || 0,
+      status: newStatus,
+    };
+    if (editSub) {
+      await apiRequest(`/subscriptions/${editSub.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      });
+    } else {
+      await apiRequest('/subscriptions', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    }
+    setEditSub(null);
+    setNewPlan('trial');
+    setNewStoreId('');
+    setNewMonthlyFee('0');
+    setNewStatus('trial');
+    await onReload();
+  }
+
   async function toggleStatus(sub: SubscriptionRecord) {
     await apiRequest(`/subscriptions/${sub.id}`, {
       method: 'PUT',
@@ -2787,46 +2866,138 @@ const SuperadminSubscriptionsSection: React.FC<{
     await onReload();
   }
 
+  function planBadge(plan: SubscriptionPlan) {
+    const cat = planCatalog.get(plan);
+    const colors: Record<SubscriptionPlan, string> = {
+      trial: 'bg-[#FEF3C7] text-[#92400E]',
+      essentiel: 'bg-[#DBEAFE] text-[#1D4ED8]',
+      professionnel: 'bg-[#EDE9FE] text-[#5B21B6]',
+      entreprise: 'bg-[#FCE7F3] text-[#BE185D]',
+    };
+    return (
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${colors[plan]}`}>
+        <span className="w-1.5 h-1.5 rounded-full" />
+        {cat?.label || plan}
+      </span>
+    );
+  }
+
+  function statusBadge(status: SubscriptionStatus) {
+    const colors: Record<SubscriptionStatus, string> = {
+      trial: 'bg-[#FEF3C7] text-[#92400E]',
+      active: 'bg-[#D1FAE5] text-[#166534]',
+      past_due: 'bg-[#FEE2E2] text-[#991B1B]',
+      suspended: 'bg-[#F3F4F6] text-[#4B5563]',
+    };
+    return (
+      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${colors[status]}`}>
+        {status}
+      </span>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      <div className="rounded-[16px] bg-gradient-to-r from-[#061A2C] via-[#0A2540] to-[#6D28D9] p-6 text-white shadow-[0_6px_18px_rgba(109,40,217,0.25)]">
+      {/* Header */}
+      <div className="rounded-[16px] bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#0891B2] p-6 text-white shadow-[0_6px_18px_rgba(109,40,217,0.25)]">
         <span className="inline-flex rounded-[12px] bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-bold text-[#061A2C]">
           Console Superadmin
         </span>
         <h1 className="mt-2 font-display text-2xl font-bold">Abonnements SaaS</h1>
         <p className="mt-1 text-sm text-slate-200">Facturation et plans des boutiques TechBoutique.</p>
       </div>
+
+      {/* Catalogue des plans CDC */}
+      <div className="tb-dash-card">
+        <h2 className="font-display text-sm font-bold text-[#0A2540] mb-3">Catalogue des offres</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          {(['trial', 'essentiel', 'professionnel', 'entreprise'] as const).map((plan) => {
+            const cat = planCatalog.get(plan);
+            if (!cat) return null;
+            return (
+              <div
+                key={plan}
+                className={`rounded-xl border p-3 ${
+                  plan === 'trial' ? 'border-[#F59E0B]/40 bg-[#FFFBEB]' : 'border-[#E5E7EB] bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-xs text-[#0A2540]">{cat.label}</span>
+                  {plan === 'trial' && (
+                    <span className="text-[10px] font-bold text-[#92400E] bg-[#FEF3C7] px-1.5 py-0.5 rounded">Essai</span>
+                  )}
+                </div>
+                <div className="text-2xl font-bold text-[#0A2540] mb-1">{formatAriary(cat.monthlyFee)} /mois</div>
+                {cat.annualFee > 0 && (
+                  <div className="text-xs text-slate-500 mb-1">
+                    {formatAriary(cat.annualFee)} /an
+                  </div>
+                )}
+                <ul className="text-xs text-slate-600 space-y-0.5 mb-2">
+                  <li>• {cat.quotaUsers} utilisateur(s)</li>
+                  <li>• {cat.quotaProducts === null ? 'Catalogue illimité' : cat.quotaProducts + ' produit(s)'}</li>
+                  <li>• {cat.quotaSales === null ? 'Ventes sans quota' : cat.quotaSales + ' vente(s)'}</li>
+                </ul>
+                <p className="text-[10px] text-slate-500">{cat.description}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Tableau des abonnements */}
       <div className="tb-dash-card overflow-x-auto">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="font-display text-sm font-bold text-[#0A2540]">Abonnements boutiques</h2>
+          <button
+            type="button"
+            onClick={() => setEditSub(null)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#0A2540] hover:bg-[#F3F4F6]"
+          >
+            <Plus className="h-3.5 w-3.5" /> Nouvel abonnement
+          </button>
+        </div>
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E2E8F0] bg-[#061A2C] text-white">
+          <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]">
             <tr>
               <th className="px-4 py-3 font-bold">Boutique</th>
               <th className="px-4 py-3 font-bold">Plan</th>
               <th className="px-4 py-3 font-bold text-right">Mensualité</th>
               <th className="px-4 py-3 font-bold">Renouvellement</th>
               <th className="px-4 py-3 font-bold">Statut</th>
+              <th className="px-4 py-3 font-bold text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E2E8F0]">
+          <tbody className="divide-y divide-[#E5E7EB]">
             {subscriptions.map((sub) => (
-              <tr key={sub.id} className="transition-colors hover:bg-[#EFF6FF]/40">
+              <tr key={sub.id} className="transition-colors hover:bg-[#F9FAFB]">
                 <td className="px-4 py-3 font-semibold text-[#0A2540]">{sub.storeName}</td>
-                <td className="px-4 py-3 uppercase font-bold text-[#6D28D9]">{sub.plan}</td>
+                <td className="px-4 py-3">{planBadge(sub.plan)}</td>
                 <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0A2540]">
                   {formatAriary(sub.monthlyFee)}
                 </td>
-                <td className="px-4 py-3 tabular-nums text-slate-600">{sub.renewalDate}</td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 tabular-nums text-slate-500">{sub.renewalDate}</td>
+                <td className="px-4 py-3">{statusBadge(sub.status)}</td>
+                <td className="px-4 py-3 text-right">
                   <button
                     type="button"
                     onClick={() => toggleStatus(sub)}
-                    className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${
-                      sub.status === 'active'
-                        ? 'bg-emerald-50 text-[#16A34A]'
-                        : 'bg-red-50 text-[#DC2626]'
-                    }`}
+                    className="mr-2 rounded-full p-1.5 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#DC2626] transition-colors"
                   >
-                    {sub.status}
+                    <X className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditSub(sub);
+                      setNewStoreId(sub.storeId);
+                      setNewPlan(sub.plan);
+                      setNewMonthlyFee(String(sub.monthlyFee));
+                      setNewStatus(sub.status);
+                    }}
+                    className="rounded-full p-1.5 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#5B21B6] transition-colors"
+                  >
+                    <EditIcon className="h-3 w-3" />
                   </button>
                 </td>
               </tr>
@@ -2834,6 +3005,88 @@ const SuperadminSubscriptionsSection: React.FC<{
           </tbody>
         </table>
       </div>
+
+      {/* Formulaire création / modification */}
+      {editSub && (
+        <div className="tb-dash-card p-4">
+          <h2 className="font-display text-sm font-bold text-[#0A2540] mb-3">
+            {editSub.id ? 'Modifier l\'abonnement' : 'Créer un abonnement'}
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Boutique</label>
+              <input
+                type="text"
+                value={newStoreId}
+                onChange={(e) => setNewStoreId(e.target.value)}
+                placeholder="ID de la boutique"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Plan</label>
+              <select
+                value={newPlan}
+                onChange={(e) => setNewPlan(e.target.value as SubscriptionPlan)}
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
+              >
+                {(['trial', 'essentiel', 'professionnel', 'entreprise'] as const).map((p) => {
+                  const cat = planCatalog.get(p)!;
+                  return (
+                    <option key={p} value={p}>
+                      {cat.label} ({formatAriary(cat.monthlyFee)}/mois)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Mensualité (Ar)</label>
+              <input
+                type="number"
+                value={newMonthlyFee}
+                onChange={(e) => setNewMonthlyFee(e.target.value)}
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Statut</label>
+              <select
+                value={newStatus}
+                onChange={(e) => setNewStatus(e.target.value as 'trial' | 'active' | 'past_due' | 'suspended')}
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
+              >
+                <option value="trial">Essai</option>
+                <option value="active">Actif</option>
+                <option value="past_due">Impayé</option>
+                <option value="suspended">Suspendu</option>
+              </select>
+            </div>
+            <div className="md:col-span-2 lg:col-span-3 flex items-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditSub(null);
+                  setNewPlan('trial');
+                  setNewStoreId('');
+                  setNewMonthlyFee('0');
+                  setNewStatus('trial');
+                }}
+                className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[#F3F4F6]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={saveSubscription}
+                className="flex-1 rounded-xl bg-[#5B21B6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95]"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -2841,12 +3094,12 @@ const SuperadminSubscriptionsSection: React.FC<{
 const AuditSection: React.FC<{ logs: AuditLog[] }> = ({ logs }) => (
   <div className="space-y-5">
     <div>
-      <h1 className="font-display text-2xl font-bold text-[#0A2540]">Journal d’audit immuable</h1>
+      <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Journal d’audit immuable</h1>
       <p className="text-sm text-slate-600">Traçabilité complète des opérations sensibles.</p>
     </div>
     <div className="tb-dash-card overflow-x-auto">
       <table className="w-full text-left text-xs">
-        <thead className="border-b border-[#E2E8F0] bg-[#EFF6FF] text-[#0A2540]">
+        <thead className="border-b border-[#E9D7FF] bg-[#FAF5FF] text-[#4C1D95]">
           <tr>
             <th className="px-4 py-3 font-bold">Horodatage</th>
             <th className="px-4 py-3 font-bold">Action</th>
@@ -2863,11 +3116,11 @@ const AuditSection: React.FC<{ logs: AuditLog[] }> = ({ logs }) => (
             </tr>
           ) : (
             logs.map((l) => (
-              <tr key={l.id} className="transition-colors hover:bg-[#EFF6FF]/40">
+              <tr key={l.id} className="transition-colors hover:bg-[#FAF5FF]/40">
                 <td className="px-4 py-2.5 font-mono text-slate-500">
                   {new Date(l.createdAt).toLocaleString('fr-FR')}
                 </td>
-                <td className="px-4 py-2.5 font-mono font-semibold text-[#0A2540]">
+                <td className="px-4 py-2.5 font-mono font-semibold text-[#4C1D95]">
                   {l.entityType}.{l.action}
                 </td>
                 <td className="px-4 py-2.5 text-slate-700">{l.actorName}</td>

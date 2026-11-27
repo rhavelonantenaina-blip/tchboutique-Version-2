@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TechBoutique — M05 Personnel</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root { --navy: #0A2540; --blue: #3B66F5; --bg: #F1F5F9; --white: #fff; --gray: #64748B; --border: #E2E8F0; --green: #16A34A; --yellow: #F59E0B; --red: #DC2626; --purple: #6D28D9; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--navy); }
+.app { display: flex; min-height: 100vh; }
+.sidebar { width: 240px; background: var(--navy); color: var(--white); padding: 20px 0; position: fixed; height: 100vh; overflow-y: auto; }
+.sidebar .logo { padding: 0 20px 20px; font-size: 18px; font-weight: 800; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 10px; }
+.sidebar .logo span { color: #FACC15; }
+.sidebar nav { padding: 0 10px; }
+.sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: rgba(255,255,255,0.7); text-decoration: none; border-radius: 8px; font-size: 13px; transition: all 0.2s; }
+.sidebar nav a:hover, .sidebar nav a.active { background: rgba(59,101,245,0.3); color: var(--white); }
+.main { flex: 1; margin-left: 240px; padding: 24px; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.header h1 { font-size: 24px; font-weight: 700; }
+.header .role-select { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; background: var(--white); }
+.card { background: var(--white); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 20px; }
+.card h2 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.stat { background: var(--white); border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.stat .label { font-size: 11px; color: var(--gray); text-transform: uppercase; font-weight: 600; }
+.stat .value { font-size: 28px; font-weight: 800; margin-top: 4px; }
+.stat.green .value { color: var(--green); }
+.stat.yellow .value { color: var(--yellow); }
+.stat.red .value { color: var(--red); }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; padding: 10px 12px; background: #F8FAFC; border-bottom: 2px solid var(--border); font-weight: 700; color: var(--gray); text-transform: uppercase; font-size: 10px; }
+td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; }
+.badge.green { background: #D1FAE5; color: var(--green); }
+.badge.yellow { background: #FEF3C7; color: #92400E; }
+.badge.red { background: #FEE2E2; color: var(--red); }
+.badge.gray { background: #F1F5F9; color: var(--gray); }
+.badge.blue { background: #DBEAFE; color: var(--blue); }
+.badge.purple { background: #EDE9FE; color: var(--purple); }
+.btn { padding: 8px 16px; border: none; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.btn-primary { background: var(--blue); color: var(--white); }
+.btn-primary:hover { background: #2563EB; }
+.btn-secondary { background: var(--white); color: var(--navy); border: 1px solid var(--border); }
+.btn-danger { background: var(--red); color: var(--white); }
+.form-group { margin-bottom: 12px; }
+.form-group label { display: block; font-size: 11px; font-weight: 600; color: var(--gray); margin-bottom: 4px; text-transform: uppercase; }
+.form-group input, .form-group select { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; background: var(--white); }
+.form-group input:focus, .form-group select:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(59,101,245,0.1); }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 768px) {
+  .sidebar { width: 60px; }
+  .sidebar .logo span, .sidebar nav a span { display: none; }
+  .main { margin-left: 60px; padding: 12px; }
+  .form-row { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Tech<span>Boutique</span></div>
+    <nav>
+      <a href="#" class="active" onclick="showScreen('dashboard')">📊 Tableau de bord</a>
+      <a href="#" onclick="showScreen('directory')">👥 Annuaire</a>
+      <a href="#" onclick="showScreen('create')">➕ Créer fiche</a>
+      <a href="#" onclick="showScreen('invite')">✉️ Invitation</a>
+      <a href="#" onclick="showScreen('accept')">✅ Accepter/refuser</a>
+      <a href="#" onclick="showScreen('profile')">👤 Fiche collaborateur</a>
+      <a href="#" onclick="showScreen('edit')">✏️ Modifier profil</a>
+      <a href="#" onclick="showScreen('assign')">🏪 Affectations</a>
+      <a href="#" onclick="showScreen('change')">🔄 Changement poste</a>
+      <a href="#" onclick="showScreen('multi')">🏢 Multi-boutiques</a>
+      <a href="#" onclick="showScreen('pending')">⏳ Invitations</a>
+      <a href="#" onclick="showScreen('deactivate')">🚫 Désactivation</a>
+      <a href="#" onclick="showScreen('reinstate')">🔄 Réintégration</a>
+      <a href="#" onclick="showScreen('rights')">🔐 Droits effectifs</a>
+      <a href="#" onclick="showScreen('blocked')">🔒 Comptes bloqués</a>
+      <a href="#" onclick="showScreen('import')">📥 Import/Export</a>
+      <a href="#" onclick="showScreen('audit')">📜 Historique</a>
+      <a href="#" onclick="showScreen('settings')">⚙️ Paramètres</a>
+      <a href="#" onclick="showScreen('movements')">📋 Mouvements</a>
+      <a href="#" onclick="showScreen('me')">👤 Mon profil</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="header">
+      <h1 id="screen-title">Tableau de bord personnel</h1>
+      <select class="role-select" onchange="changeRole(this.value)">
+        <option value="admin">Admin boutique</option>
+        <option value="manager">Manager</option>
+        <option value="employee">Collaborateur</option>
+      </select>
+    </div>
+
+    <div id="screen-content">
+      <div class="stats">
+        <div class="stat green"><div class="label">Fiches actives</div><div class="value">18</div></div>
+        <div class="stat yellow"><div class="label">Invitations</div><div class="value">3</div></div>
+        <div class="stat blue"><div class="label">Arrivées (mois)</div><div class="value">2</div></div>
+        <div class="stat red"><div class="label">Départs</div><div class="value">1</div></div>
+      </div>
+
+      <div class="card">
+        <h2>Personnel récent</h2>
+        <table>
+          <thead><tr><th>Nom</th><th>Poste</th><th>Service</th><th>Statut</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td>Rakoto Mami</td><td>Caissier</td><td>Caisse</td><td><span class="badge green">Actif</span></td><td><button class="btn btn-secondary" onclick="showScreen('profile')">Voir</button></td></tr>
+            <tr><td>Rabe Andry</td><td>Vendeur</td><td>Vente</td><td><span class="badge yellow">Invité</span></td><td><button class="btn btn-secondary" onclick="showScreen('profile')">Voir</button></td></tr>
+            <tr><td>Rasoa Faniry</td><td>Gestionnaire stock</td><td>Stock</td><td><span class="badge blue">Actif</span></td><td><button class="btn btn-secondary" onclick="showScreen('profile')">Voir</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Créer une fiche collaborateur</h2>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Nom complet *</label>
+            <input type="text" placeholder="Ex: Rakoto Mami">
+          </div>
+          <div class="form-group">
+            <label>Poste *</label>
+            <select>
+              <option>Caissier</option>
+              <option>Vendeur</option>
+              <option>Gestionnaire stock</option>
+              <option>Manager</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Service</label>
+            <select>
+              <option>Caisse</option>
+              <option>Vente</option>
+              <option>Stock</option>
+              <option>Administration</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Date d'entrée</label>
+            <input type="date">
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <button class="btn btn-primary" onclick="alert('Fiche créée (simulation)')">Créer la fiche</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+function showScreen(screen) {
+  const titles = {
+    dashboard: 'Tableau de bord personnel', directory: 'Annuaire du personnel', create: 'Créer fiche',
+    invite: 'Invitation', accept: 'Accepter/refuser', profile: 'Fiche collaborateur', edit: 'Modifier profil',
+    assign: 'Affectations', change: 'Changement poste', multi: 'Multi-boutiques', pending: 'Invitations',
+    deactivate: 'Désactivation', reinstate: 'Réintégration', rights: 'Droits effectifs', blocked: 'Comptes bloqués',
+    import: 'Import/Export', audit: 'Historique', settings: 'Paramètres', movements: 'Mouvements', me: 'Mon profil'
+  };
+  document.getElementById('screen-title').textContent = titles[screen] || screen;
+  document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
+  event.target.closest('a').classList.add('active');
+}
+function changeRole(role) {
+  alert('Rôle changé: ' + role + ' (simulation)');
+}
+</script>
+</body>
+</html>

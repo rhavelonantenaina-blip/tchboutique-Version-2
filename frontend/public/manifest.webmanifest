@@ -1,19 +1,16 @@
 {
-  "name": "TechBoutique — Marketplace & POS",
+  "name": "TechBoutique",
   "short_name": "TechBoutique",
-  "description": "Marketplace multi-boutiques et caisse POS pour Madagascar.",
-  "lang": "fr",
+  "description": "Plateforme e-commerce TechBoutique — boutiques, catalogue, commandes et suivi.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
+  "orientation": "portrait",
+  "background_color": "#0A2540",
   "theme_color": "#0A2540",
+  "lang": "fr",
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

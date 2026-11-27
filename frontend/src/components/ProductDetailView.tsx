@@ -1,72 +1,611 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Bell,
-  Building2,
   Check,
-  CheckCircle2,
   Columns2,
-  Flag,
-  Heart,
-  HelpCircle,
-  MessageCircle,
-  PlayCircle,
-  RotateCcw,
-  Share2,
-  ShieldCheck,
+  PackageCheck,
+  Plus,
   ShoppingBag,
+  Sparkles,
   Star,
-  Store as StoreIcon,
-  Truck,
+  Trash2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
-  calculateVolumeUnitPrice,
   categorySupportsSizes,
   formatAriary,
-  getEffectiveVariantPrice,
-  getVariantAvailableStock,
   searchCatalog,
-  validateClothingShoeVariantSelection,
 } from '../../../shared/rules.ts';
 import type {
   CatalogSnapshot,
   Product,
-  ProductQuestion,
-  ProductReview,
   ProductVariant,
-  PublicClientAccount,
   Store,
 } from '../../../shared/types.ts';
-import { apiRequest } from '../lib/api.ts';
-import { useStoreTheme } from '../hooks/useStoreTheme.ts';
-import { ProductReviewsSection } from './ProductReviewsSection.tsx';
-import { StoreManagerChatWidget } from './StoreManagerChatWidget.tsx';
-import { YouMayAlsoLikeSection } from './YouMayAlsoLikeSection.tsx';
+
+interface CompareProductsViewProps {
+  snapshot: CatalogSnapshot;
+  compareProductIds: string[];
+  onAddCompareProduct: (productId: string) => void;
+  onRemoveCompareProduct: (productId: string) => void;
+  onClearCompare: () => void;
+  onBackToCatalog: () => void;
+  onOpenProduct: (productId: string) => void;
+  onAddToCart: (
+    product: Product,
+    variant: ProductVariant,
+    store: Store,
+    qty: number,
+    openDrawer?: boolean,
+  ) => void;
+}
+
+const MAX_COMPARE = 3;
+
+export const CompareProductsView: React.FC<CompareProductsViewProps> = ({
+  snapshot,
+  compareProductIds,
+  onAddCompareProduct,
+  onRemoveCompareProduct,
+  onClearCompare,
+  onBackToCatalog,
+  onOpenProduct,
+  onAddToCart,
+}) => {
+  const [onlyDifferences, setOnlyDifferences] = useState(false);
+  const [pickerProductId, setPickerProductId] = useState('');
+
+  const allCatalogItems = useMemo(
+    () =>
+      searchCatalog(snapshot, {
+        page: 1,
+        pageSize: 200,
+        hideOutOfStock: false,
+      }).items,
+    [snapshot],
+  );
+
+  const comparedItems = useMemo(
+    () =>
+      compareProductIds
+        .map((id) => allCatalogItems.find((item) => item.product.id === id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, MAX_COMPARE),
+    [allCatalogItems, compareProductIds],
+  );
+
+  const availableToAdd = useMemo(
+    () => allCatalogItems.filter((item) => !compareProductIds.includes(item.product.id)),
+    [allCatalogItems, compareProductIds],
+  );
+
+  const lowestPrice = useMemo(() => {
+    if (comparedItems.length < 2) return null;
+    return Math.min(...comparedItems.map((i) => i.minPrice));
+  }, [comparedItems]);
+
+  const highestRating = useMemo(() => {
+    if (comparedItems.length < 2) return null;
+    return Math.max(...comparedItems.map((i) => i.rating));
+  }, [comparedItems]);
+
+  // Build unified comparison rows (commercial + dynamic technical specifications)
+  const comparisonSections = useMemo(() => {
+    if (comparedItems.length === 0) return [];
+
+    interface CompareRow {
+      key: string;
+      label: string;
+      values: string[];
+      hasDiff: boolean;
+    }
+
+    const computeHasDiff = (vals: string[]) => {
+      if (vals.length < 2) return false;
+      const normalized = vals.map((v) => v.trim().toLowerCase());
+      return new Set(normalized).size > 1;
+    };
+
+    const generalRows: CompareRow[] = [
+      {
+        key: 'price',
+        label: 'Prix unitaire',
+        values: comparedItems.map((i) => formatAriary(i.minPrice)),
+        hasDiff: computeHasDiff(comparedItems.map((i) => String(i.minPrice))),
+      },
+      {
+        key: 'store',
+        label: 'Boutique vendeuse',
+        values: comparedItems.map((i) => `${i.store.name} (${i.store.city})`),
+        hasDiff: computeHasDiff(comparedItems.map((i) => i.store.id)),
+      },
+      {
+        key: 'category',
+        label: 'Catégorie',
+        values: comparedItems.map((i) => i.category.name),
+        hasDiff: computeHasDiff(comparedItems.map((i) => i.category.id)),
+      },
+      {
+        key: 'brand',
+        label: 'Marque & Référence',
+        values: comparedItems.map((i) => `${i.product.brand} · ${i.product.reference}`),
+        hasDiff: computeHasDiff(comparedItems.map((i) => i.product.brand)),
+      },
+      {
+        key: 'stock',
+        label: 'Disponibilité',
+        values: comparedItems.map((i) =>
+          i.product.type === 'physical'
+            ? i.totalAvailableStock > 0
+              ? `${i.totalAvailableStock} en stock`
+              : 'Rupture de stock'
+            : 'Numérique immédiat',
+        ),
+        hasDiff: computeHasDiff(
+          comparedItems.map((i) =>
+            i.product.type === 'physical' ? String(i.totalAvailableStock) : 'digital',
+          ),
+        ),
+      },
+      {
+        key: 'rating',
+        label: 'Note clients',
+        values: comparedItems.map((i) => `${i.rating.toFixed(1)} / 5 (${i.reviewCount} avis)`),
+        hasDiff: computeHasDiff(comparedItems.map((i) => i.rating.toFixed(1))),
+      },
+      {
+        key: 'warranty',
+        label: 'Garantie',
+        values: comparedItems.map((i) => i.product.warranty || 'Garantie boutique 12 mois'),
+        hasDiff: computeHasDiff(
+          comparedItems.map((i) => i.product.warranty || 'Garantie boutique 12 mois'),
+        ),
+      },
+      {
+        key: 'returns',
+        label: 'Retours',
+        values: comparedItems.map((i) => i.product.returnPolicy || 'Retours acceptés sous 14 jours'),
+        hasDiff: computeHasDiff(
+          comparedItems.map((i) => i.product.returnPolicy || 'Retours acceptés sous 14 jours'),
+        ),
+      },
+      {
+        key: 'delivery',
+        label: 'Livraison estimée',
+        values: comparedItems.map(
+          (i) => i.product.deliveryEstimate || 'Livraison 24–48h ou Click & Collect',
+        ),
+        hasDiff: computeHasDiff(
+          comparedItems.map((i) => i.product.deliveryEstimate || 'Livraison 24–48h ou Click & Collect'),
+        ),
+      },
+    ];
+
+    // Collect all dynamic technical specs labels across compared products
+    const specLabels: string[] = [];
+    for (const item of comparedItems) {
+      for (const sp of item.product.specs ?? []) {
+        if (!specLabels.includes(sp.label)) {
+          specLabels.push(sp.label);
+        }
+      }
+    }
+
+    const techRows: CompareRow[] = specLabels.map((label) => {
+      const vals = comparedItems.map((item) => {
+        const found = (item.product.specs ?? []).find((s) => s.label === label);
+        return found ? found.value : '—';
+      });
+      return {
+        key: `spec-${label}`,
+        label,
+        values: vals,
+        hasDiff: computeHasDiff(vals),
+      };
+    });
+
+    // Collect variant specs (RAM, Stockage, Couleurs, Tailles)
+    const allRams = comparedItems.map((i) => {
+      const vals = Array.from(new Set(i.variants.map((v) => v.ram).filter(Boolean)));
+      return vals.length ? vals.join(', ') : '—';
+    });
+    if (allRams.some((v) => v !== '—')) {
+      techRows.push({
+        key: 'variant-ram',
+        label: 'Mémoire RAM (variantes)',
+        values: allRams,
+        hasDiff: computeHasDiff(allRams),
+      });
+    }
+
+    const allStorages = comparedItems.map((i) => {
+      const vals = Array.from(new Set(i.variants.map((v) => v.storage).filter(Boolean)));
+      return vals.length ? vals.join(', ') : '—';
+    });
+    if (allStorages.some((v) => v !== '—')) {
+      techRows.push({
+        key: 'variant-storage',
+        label: 'Capacité de stockage',
+        values: allStorages,
+        hasDiff: computeHasDiff(allStorages),
+      });
+    }
+
+    const allColors = comparedItems.map((i) => {
+      const vals = Array.from(new Set(i.variants.map((v) => v.color).filter(Boolean)));
+      return vals.length ? vals.join(', ') : '—';
+    });
+    if (allColors.some((v) => v !== '—')) {
+      techRows.push({
+        key: 'variant-colors',
+        label: 'Coloris disponibles',
+        values: allColors,
+        hasDiff: computeHasDiff(allColors),
+      });
+    }
+
+    const allSizes = comparedItems.map((i) => {
+      const vals = Array.from(new Set(i.variants.map((v) => v.size).filter(Boolean)));
+      return vals.length ? vals.join(', ') : '—';
+    });
+    if (allSizes.some((v) => v !== '—')) {
+      techRows.push({
+        key: 'variant-sizes',
+        label: 'Tailles / Pointures',
+        values: allSizes,
+        hasDiff: computeHasDiff(allSizes),
+      });
+    }
+
+    // Collect remaining product.attributes keys
+    const attrKeys: string[] = [];
+    for (const item of comparedItems) {
+      for (const k of Object.keys(item.product.attributes ?? {})) {
+        const lower = k.toLowerCase();
+        if (lower === 'marque' || lower === 'categorie') continue;
+        if (!attrKeys.includes(k)) attrKeys.push(k);
+      }
+    }
+    for (const key of attrKeys) {
+      const vals = comparedItems.map((item) => item.product.attributes?.[key] || '—');
+      const label = key.charAt(0).toUpperCase() + key.slice(1);
+      techRows.push({
+        key: `attr-${key}`,
+        label,
+        values: vals,
+        hasDiff: computeHasDiff(vals),
+      });
+    }
+
+    const filterRows = (rows: CompareRow[]) =>
+      onlyDifferences && comparedItems.length >= 2 ? rows.filter((r) => r.hasDiff) : rows;
+
+    return [
+      { title: 'Informations commerciales & livraison', rows: filterRows(generalRows) },
+      { title: 'Spécifications techniques & variantes', rows: filterRows(techRows) },
+    ].filter((sec) => sec.rows.length > 0);
+  }, [comparedItems, onlyDifferences]);
+
+  function handleQuickPickAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pickerProductId) return;
+    onAddCompareProduct(pickerProductId);
+    setPickerProductId('');
+  }
+
+  return (
+    <div
+      data-testid="compare-products-view"
+      className="w-full px-4 py-8 sm:px-6 lg:px-12 space-y-6"
+    >
+      {/* Top Bar */}
+      <div className="flex flex-col gap-4 border-b border-[#E2E8F0] pb-5 dark:border-slate-800 md:flex-row md:items-center md:justify-between">
+        <div>
+          <button
+            type="button"
+            onClick={onBackToCatalog}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Retour au catalogue
+          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-[#0A2540] dark:text-slate-100">
+              <Columns2 className="h-6 w-6 text-[#2563EB] dark:text-[#60A5FA]" />
+              Comparateur de produits
+            </h1>
+            <span className="rounded-xl bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-300">
+              {comparedItems.length} / {MAX_COMPARE} sélectionnés
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Comparez côte à côte jusqu’à 3 articles du catalogue : prix, stock, garanties et spécifications techniques.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {comparedItems.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setOnlyDifferences((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all ${
+                onlyDifferences
+                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                  : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {onlyDifferences ? 'Afficher toutes les lignes' : 'Uniquement les différences'}
+            </button>
+          )}
+          {comparedItems.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearCompare}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#DC2626] hover:bg-red-50 dark:border-slate-700 dark:bg-slate-900 dark:text-red-400 dark:hover:bg-red-950/40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Vider la comparaison
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Add product selector when fewer than 3 products selected */}
+      {comparedItems.length < MAX_COMPARE && availableToAdd.length > 0 && (
+        <form
+          onSubmit={handleQuickPickAdd}
+          className="tb-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex-1">
+            <label
+              htmlFor="compare-product-picker"
+              className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200"
+            >
+              Ajouter un article à comparer ({MAX_COMPARE - comparedItems.length} emplacement
+              {MAX_COMPARE - comparedItems.length > 1 ? 's' : ''} libre
+              {MAX_COMPARE - comparedItems.length > 1 ? 's' : ''})
+            </label>
+            <select
+              id="compare-product-picker"
+              value={pickerProductId}
+              onChange={(e) => setPickerProductId(e.target.value)}
+              className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0A2540] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="">Sélectionner un produit du catalogue...</option>
+              {availableToAdd.map((item) => (
+                <option key={item.product.id} value={item.product.id}>
+                  {item.product.name} — {item.product.brand} ({formatAriary(item.minPrice)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={!pickerProductId}
+            className="tb-active-btn inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45 sm:mt-5"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Ajouter au comparateur
+          </button>
+        </form>
+      )}
+
+      {/* Empty state */}
+      {comparedItems.length === 0 ? (
+        <div className="tb-card px-6 py-16 text-center dark:border-slate-800 dark:bg-slate-900">
+          <Columns2 className="mx-auto h-11 w-11 text-[#2563EB]/70 dark:text-[#60A5FA]/70" />
+          <h2 className="mt-4 font-display text-lg font-bold text-[#0A2540] dark:text-slate-100">
+            Aucun article sélectionné pour le moment
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
+            Parcourez le catalogue et cliquez sur l’icône Comparer sur jusqu’à 3 produits, ou utilisez la liste ci-dessus pour démarrer une comparaison.
+          </p>
+          <button
+            type="button"
+            onClick={onBackToCatalog}
+            className="tb-active-btn mt-5 rounded-xl px-5 py-2.5 text-xs font-semibold"
+          >
+            Explorer le catalogue
+          </button>
+        </div>
+      ) : (
+        /* Side-by-Side Product Comparison Table */
+        <div className="tb-card overflow-hidden dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#FAFBFD] align-top dark:border-slate-800 dark:bg-slate-950/60">
+                  <th className="w-48 p-5 font-display text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Articles comparés
+                  </th>
+                  {comparedItems.map((item) => {
+                    const firstVariant = item.variants[0];
+                    const isDigital =
+                      item.product.type === 'digital' || item.product.type === 'service';
+                    const outOfStock = !isDigital && item.totalAvailableStock <= 0;
+                    const requiresVariantChoice = categorySupportsSizes(
+                      item.category.id,
+                      snapshot.categories,
+                    );
+                    const isLowestPrice = lowestPrice !== null && item.minPrice === lowestPrice;
+                    const isBestRated = highestRating !== null && item.rating === highestRating;
+
+                    return (
+                      <th
+                        key={item.product.id}
+                        className="min-w-[230px] border-l border-[#E2E8F0] p-5 align-top font-normal dark:border-slate-800"
+                      >
+                        <div className="relative flex flex-col">
+                          <button
+                            type="button"
+                            onClick={() => onRemoveCompareProduct(item.product.id)}
+                            aria-label={`Retirer ${item.product.name} de la comparaison`}
+                            className="absolute -top-1 -right-1 z-10 rounded-lg border border-[#E2E8F0] bg-white p-1.5 text-slate-400 shadow-sm hover:border-red-200 hover:bg-red-50 hover:text-[#DC2626] dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-red-950/60"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onOpenProduct(item.product.id)}
+                            className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F1F5F9] dark:bg-slate-800"
+                          >
+                            <img
+                              src={item.product.images[0] || item.store.image}
+                              alt={item.product.name}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                            />
+                          </button>
+
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {isLowestPrice && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#16A34A] dark:bg-emerald-950/60 dark:text-emerald-300">
+                                <Check className="h-2.5 w-2.5" />
+                                Meilleur prix
+                              </span>
+                            )}
+                            {isBestRated && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                                <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                                Mieux noté
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-2 truncate text-[11px] font-semibold text-[#6D28D9] dark:text-violet-400">
+                            {item.store.name} · {item.category.name}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => onOpenProduct(item.product.id)}
+                            className="mt-1 line-clamp-2 text-left font-display text-sm font-bold text-[#0A2540] hover:text-[#2563EB] dark:text-slate-100 dark:hover:text-[#60A5FA]"
+                          >
+                            {item.product.name}
+                          </button>
+
+                          <div className="mt-2 flex items-baseline gap-2">
+                            <span className="font-display text-base font-bold tabular-nums text-[#2563EB] dark:text-[#60A5FA]">
+                              {formatAriary(item.minPrice)}
+                            </span>
+                            {item.discountPercent > 0 && (
+                              <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                                {formatAriary(item.originalMinPrice)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-3 flex gap-2">
+                            <button
+                              type="button"
+                              disabled={outOfStock || !firstVariant}
+                              onClick={() =>
+                                requiresVariantChoice
+                                  ? onOpenProduct(item.product.id)
+                                  : firstVariant &&
+                                    onAddToCart(item.product, firstVariant, item.store, 1, false)
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40"
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" />
+                              {requiresVariantChoice ? 'Choisir' : 'Ajouter'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenProduct(item.product.id)}
+                              className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-[11px] font-semibold text-[#0A2540] hover:bg-[#F8FAFC] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            >
+                              Fiche
+                            </button>
+                          </div>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+
+              <tbody>
+                {comparisonSections.map((section) => (
+                  <React.Fragment key={section.title}>
+                    <tr className="border-y border-[#E2E8F0] bg-[#EFF6FF]/70 dark:border-slate-800 dark:bg-slate-800/70">
+                      <td
+                        colSpan={comparedItems.length + 1}
+                        className="px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#60A5FA]"
+                      >
+                        {section.title}
+                      </td>
+                    </tr>
+                    {section.rows.map((row) => (
+                      <tr
+                        key={row.key}
+                        className={`border-b border-[#E2E8F0] last:border-b-0 dark:border-slate-800 ${
+                          row.hasDiff && comparedItems.length >= 2
+                            ? 'bg-amber-50/25 dark:bg-amber-950/10'
+                            : ''
+                        }`}
+                      >
+                        <td className="p-4 font-semibold text-slate-600 dark:text-slate-300">
+                          <div className="flex items-center gap-1.5">
+                            <span>{row.label}</span>
+                            {row.hasDiff && comparedItems.length >= 2 && (
+                              <span
+                                title="Valeur différente entre les articles"
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB] dark:bg-[#60A5FA]"
+                              />
+                            )}
+                          </div>
+                        </td>
+                        {row.values.map((val, idx) => (
+                          <td
+                            key={`${row.key}-${comparedItems[idx].product.id}`}
+                            className="border-l border-[#E2E8F0] p-4 text-[#0A2540] dark:border-slate-800 dark:text-slate-200"
+                          >
+                            {val}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface ProductDetailViewProps {
   snapshot: CatalogSnapshot;
   productId: string;
   favoriteProductIds: string[];
-  compareProductIds?: string[];
-  clientAccount: PublicClientAccount | null;
-  onToggleFavorite: (productId: string) => void;
-  onToggleCompare?: (productId: string) => void;
-  onOpenCompare?: () => void;
+  compareProductIds: string[];
+  clientAccount: { id: string; name: string; email: string } | null;
+  onToggleFavorite: (id: string) => void;
+  onToggleCompare: (id: string) => void;
+  onOpenCompare: () => void;
   onBack: () => void;
   onOpenStore: (slug: string) => void;
   onOpenProduct: (id: string) => void;
   onOpenAccount: () => void;
-  onOpenB2B?: (productId: string) => void;
-  onAddToCart: (product: Product, variant: ProductVariant, store: Store, qty: number, openDrawer?: boolean) => void;
+  onOpenB2B: (pid: string) => void;
+  onAddToCart: (
+    product: Product,
+    variant: ProductVariant,
+    store: Store,
+    qty: number,
+    openDrawer?: boolean,
+  ) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   snapshot,
   productId,
   favoriteProductIds,
-  compareProductIds = [],
+  compareProductIds,
   clientAccount,
   onToggleFavorite,
   onToggleCompare,
@@ -79,1098 +618,159 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onAddToCart,
 }) => {
   const product = snapshot.products.find((p) => p.id === productId);
-  const store = product ? snapshot.stores.find((s) => s.id === product.storeId) : undefined;
-  const category = product ? snapshot.categories.find((c) => c.id === product.categoryId) : undefined;
-  const variants = useMemo(
-    () => snapshot.variants.filter((v) => v.productId === productId && v.status === 'active'),
-    [snapshot.variants, productId],
-  );
-  const stockByVariant = useMemo(
-    () => new Map(snapshot.stock.map((s) => [s.variantId, s])),
-    [snapshot.stock],
-  );
+  const variant = snapshot.variants.find((v) => v.productId === productId);
+  const stockRecord = variant
+    ? snapshot.stock.find((s) => s.variantId === variant.id)
+    : undefined;
+  const isFavorite = favoriteProductIds.includes(productId);
+  const isCompared = compareProductIds.includes(productId);
 
-  const requiresSizeColor = useMemo(
-    () => (product ? categorySupportsSizes(product.categoryId, snapshot.categories) : false),
-    [product, snapshot.categories],
-  );
-
-  const uniqueColors = useMemo(
-    () => Array.from(new Set(variants.map((v) => v.color).filter(Boolean))),
-    [variants],
-  );
-  const uniqueSizes = useMemo(
-    () => Array.from(new Set(variants.map((v) => v.size).filter((s): s is string => Boolean(s)))),
-    [variants],
-  );
-
-  const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id ?? '');
-  const [selectedColor, setSelectedColor] = useState<string>('');
-  const [selectedSize, setSelectedSize] = useState<string>('');
-  const [selectedImageIdx, setSelectedImageIdx] = useState<number>(0);
-  const [previewMode, setPreviewMode] = useState<'image' | 'video'>('image');
-  const [qty, setQty] = useState<number>(1);
-  const [addedNotice, setAddedNotice] = useState(false);
-  const [shareNotice, setShareNotice] = useState(false);
-  const [shareToast, setShareToast] = useState<{ visible: boolean; ok: boolean; url: string }>({
-    visible: false,
-    ok: true,
-    url: '',
-  });
-  const shareTimerRef = useRef<number | null>(null);
-  const [alertSaved, setAlertSaved] = useState(false);
-
-  const [selectedOfferStoreId, setSelectedOfferStoreId] = useState<string>('');
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('Information produit incomplète');
-  const [reportDetails, setReportDetails] = useState('');
-  const [reportStatus, setReportStatus] = useState<string | null>(null);
-
-  const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
-  const [hasPurchasedProduct, setHasPurchasedProduct] = useState(false);
-  const [alreadyReviewedProduct, setAlreadyReviewedProduct] = useState(false);
-  const [activeInfoTab, setActiveInfoTab] = useState<'specs' | 'qa'>('specs');
-
-  // Q&A form & store manager floating chat
-  const [qaAuthor, setQaAuthor] = useState(clientAccount?.name || '');
-  const [qaText, setQaText] = useState('');
-  const [qaStatus, setQaStatus] = useState<string | null>(null);
-  const [chatOpen, setChatOpen] = useState(false);
-
-  useEffect(() => {
-    setSelectedVariantId(variants[0]?.id ?? '');
-    setSelectedColor('');
-    setSelectedSize('');
-    setSelectedImageIdx(0);
-    setPreviewMode('image');
-    setQty(1);
-    setQaStatus(null);
-    setReportOpen(false);
-    setReportStatus(null);
-    setAlertSaved(false);
-    setChatOpen(false);
-    setSelectedOfferStoreId(product?.storeId ?? '');
-    void apiRequest<{
-      reviews: ProductReview[];
-      questions: ProductQuestion[];
-      hasPurchased?: boolean;
-      alreadyReviewed?: boolean;
-    }>(`/public/products/${encodeURIComponent(productId)}/community`)
-      .then((res) => {
-        setReviews(res.reviews);
-        setQuestions(res.questions);
-        setHasPurchasedProduct(Boolean(res.hasPurchased));
-        setAlreadyReviewedProduct(Boolean(res.alreadyReviewed));
-      })
-      .catch(() => undefined);
-  }, [productId, variants, product?.storeId]);
-
-  useEffect(() => {
-    if (!clientAccount) {
-      setHasPurchasedProduct(false);
-      setAlreadyReviewedProduct(false);
-      return;
-    }
-    void apiRequest<{ hasPurchased: boolean; alreadyReviewed: boolean }>(
-      `/client/products/${encodeURIComponent(productId)}/review-eligibility`,
-    )
-      .then((res) => {
-        setHasPurchasedProduct(res.hasPurchased);
-        setAlreadyReviewedProduct(res.alreadyReviewed);
-      })
-      .catch(() => undefined);
-  }, [clientAccount, productId]);
-
-  useEffect(() => {
-    if (requiresSizeColor && selectedColor && selectedSize) {
-      const matched = variants.find((v) => v.color === selectedColor && v.size === selectedSize);
-      if (matched) setSelectedVariantId(matched.id);
-    }
-  }, [requiresSizeColor, selectedColor, selectedSize, variants]);
-
-  useEffect(() => {
-    if (clientAccount?.name && !qaAuthor) {
-      setQaAuthor(clientAccount.name);
-    }
-  }, [clientAccount, qaAuthor]);
-
-  const productOffers = useMemo(
-    () => (snapshot.offers ?? []).filter((o) => o.productId === productId),
-    [snapshot.offers, productId],
-  );
-
-  const complementaryProducts = useMemo(() => {
-    if (!product?.complementaryProductIds?.length) return [];
-    const all = searchCatalog(snapshot, { pageSize: 150 }).items;
-    return all.filter((i) => product.complementaryProductIds!.includes(i.product.id));
-  }, [snapshot, product]);
-
-  const similarProducts = useMemo(() => {
-    if (!product || !category) return [];
-    const res = searchCatalog(snapshot, {
-      categorySlug: category.slug,
-      pageSize: 6,
-      hideOutOfStock: snapshot.settings.hideOutOfStock,
-    });
-    const list = res.items.filter((i) => i.product.id !== product.id).slice(0, 4);
-    if (list.length >= 2) return list;
-    const storeRes = searchCatalog(snapshot, {
-      storeSlug: store?.slug,
-      pageSize: 5,
-    });
-    return storeRes.items.filter((i) => i.product.id !== product.id).slice(0, 4);
-  }, [snapshot, product, category, store]);
-
-  const activeVariant = variants.find((v) => v.id === selectedVariantId) ?? variants[0];
-  const activeOffer = productOffers.find((o) => o.storeId === selectedOfferStoreId) ?? productOffers[0];
-  const displayStore =
-    snapshot.stores.find((s) => s.id === (activeOffer?.storeId || store?.id)) ?? store;
-  const displayStoreTheme = useStoreTheme({
-    store: displayStore ?? null,
-    categories: snapshot.categories,
-    category: category ?? null,
-  });
-
-  if (!product || !store || !category || !displayStore || variants.length === 0) {
+  if (!product) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-16 text-center">
-        <h2 className="font-display text-xl font-bold text-[#0A2540]">Produit introuvable ou indisponible</h2>
-        <button
-          type="button"
-          onClick={onBack}
-          className="tb-active-btn mt-4 rounded-xl px-5 py-2.5 text-sm font-semibold"
-        >
-          Retour au catalogue
-        </button>
+      <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-4 py-8 sm:px-6 lg:px-8">
+        <div className="tb-dash-shell mx-auto max-w-[1360px] p-4 sm:p-7 space-y-6">
+          <div className="tb-dash-card text-center py-20">
+            <ArrowLeft className="h-6 w-6 mx-auto text-slate-400 mb-4" />
+            <h3 className="font-display text-lg font-bold text-[#0A2540]">Produit introuvable</h3>
+            <p className="text-slate-600">Ce produit n'existe plus ou a été retiré du catalogue.</p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Retour au catalogue
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
-  const available = getVariantAvailableStock(activeVariant, product, stockByVariant);
-  const isDigital = product.type === 'digital' || product.type === 'service';
-  const baseEffectivePrice = getEffectiveVariantPrice(activeVariant);
-  const effectivePrice =
-    activeOffer && activeOffer.storeId !== store.id
-      ? activeOffer.promoPrice ?? activeOffer.price
-      : baseEffectivePrice;
-  const hasPromo = effectivePrice < activeVariant.price;
-  const discountPct = hasPromo
-    ? Math.round(((activeVariant.price - effectivePrice) / activeVariant.price) * 100)
-    : product.discountPercent ?? 0;
-
-  const variantCheck = validateClothingShoeVariantSelection(
-    product.categoryId,
-    snapshot.categories,
-    selectedColor,
-    selectedSize,
-  );
-
-  const volumeCalc = calculateVolumeUnitPrice(effectivePrice, qty, product.volumeTiers);
-
-  const isFav = favoriteProductIds.includes(product.id);
-  const galleryImages = product.images.length ? product.images : [store.image];
-  const ratingValue = product.rating ?? 4.6;
-  const reviewTotal = Math.max(reviews.length, product.reviewCount ?? reviews.length);
-
-  useEffect(() => {
-    return () => {
-      if (shareTimerRef.current !== null) {
-        window.clearTimeout(shareTimerRef.current);
-      }
-    };
-  }, []);
-
-  async function handleCopyShareLink() {
-    const shareUrl = window.location.href;
-    let copied = false;
-
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(shareUrl);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const tempInput = document.createElement('textarea');
-        tempInput.value = shareUrl;
-        tempInput.setAttribute('readonly', '');
-        tempInput.style.position = 'fixed';
-        tempInput.style.opacity = '0';
-        document.body.appendChild(tempInput);
-        tempInput.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(tempInput);
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (shareTimerRef.current !== null) {
-      window.clearTimeout(shareTimerRef.current);
-    }
-
-    setShareNotice(copied);
-    setShareToast({ visible: true, ok: copied, url: shareUrl });
-
-    shareTimerRef.current = window.setTimeout(() => {
-      setShareNotice(false);
-      setShareToast((prev) => ({ ...prev, visible: false }));
-    }, 3200);
-  }
-
-  async function handleSubmitReport(e: React.FormEvent) {
-    e.preventDefault();
-    setReportStatus(null);
-    try {
-      await apiRequest('/public/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          targetType: 'product',
-          targetId: product!.id,
-          reason: reportReason,
-          details: reportDetails,
-          reporterContact: clientAccount?.email || clientAccount?.phone,
-        }),
-      });
-      setReportDetails('');
-      setReportStatus('Signalement enregistré et transmis à la modération TechBoutique.');
-    } catch (err) {
-      setReportStatus(err instanceof Error ? err.message : 'Erreur lors du signalement.');
-    }
-  }
-
-  async function handleSubmitQuestion(e: React.FormEvent) {
-    e.preventDefault();
-    setQaStatus(null);
-    try {
-      const res = await apiRequest<{ question: ProductQuestion }>(`/public/products/${product!.id}/questions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          authorName: qaAuthor,
-          question: qaText,
-        }),
-      });
-      setQuestions((prev) => [res.question, ...prev]);
-      setQaText('');
-      setQaStatus('Question transmise à la boutique vendeuse.');
-    } catch (err) {
-      setQaStatus(err instanceof Error ? err.message : 'Impossible d’envoyer la question.');
-    }
-  }
+  const store = snapshot.stores.find((s) => s.id === product.storeId);
 
   return (
-    <div style={displayStoreTheme.cssVars} className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="store-themed-text inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Retour au catalogue
-        </button>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAlertSaved((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-              alertSaved
-                ? 'border-[#16A34A]/40 bg-emerald-50 text-[#16A34A]'
-                : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF]'
-            }`}
-          >
-            <Bell className="h-3.5 w-3.5" />
-            {alertSaved ? 'Alerte prix/stock active' : 'Alerte prix & stock'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onToggleFavorite(product.id)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-[180ms] ${
-              isFav
-                ? 'border-[#DC2626]/30 bg-red-50 text-[#DC2626]'
-                : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF]'
-            }`}
-          >
-            <Heart className={`h-3.5 w-3.5 ${isFav ? 'fill-[#DC2626]' : ''}`} />
-            {isFav ? 'Dans vos favoris' : 'Favori'}
-          </button>
-          {onToggleCompare && (
+    <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-4 py-8 sm:px-6 lg:px-8">
+      <div className="tb-dash-shell mx-auto max-w-[1360px] p-4 sm:p-7 space-y-6">
+        <div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] pb-6">
+          <div>
             <button
               type="button"
-              onClick={() => onToggleCompare(product.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-[180ms] ${
-                compareProductIds.includes(product.id)
-                  ? 'border-[#2563EB]/40 bg-[#EFF6FF] text-[#2563EB] dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                  : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800'
-              }`}
+              onClick={onBack}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0A2540] hover:bg-[#F8FAFC]"
             >
-              <Columns2 className="h-3.5 w-3.5" />
-              {compareProductIds.includes(product.id) ? 'Dans le comparateur' : 'Comparer'}
+              <ArrowLeft className="h-4 w-4" />
+              Retour
             </button>
-          )}
-          {onOpenCompare && compareProductIds.length > 0 && (
-            <button
-              type="button"
-              onClick={onOpenCompare}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-            >
-              Voir comparateur ({compareProductIds.length}/3)
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="share-product-button"
-            onClick={handleCopyShareLink}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-[180ms] ${
-              shareNotice
-                ? 'border-[#16A34A]/40 bg-emerald-50 text-[#16A34A] dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#EFF6FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            {shareNotice ? <Check className="h-3.5 w-3.5 text-[#16A34A] dark:text-emerald-400" /> : <Share2 className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />}
-            {shareNotice ? 'Lien copié' : 'Partager'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setReportOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-slate-500 hover:text-[#DC2626]"
-          >
-            <Flag className="h-3.5 w-3.5" />
-            Signaler
-          </button>
-        </div>
-      </div>
-
-      {reportOpen && (
-        <form onSubmit={handleSubmitReport} className="mb-6 tb-card border-[#F97316]/30 bg-orange-50/40 p-4 space-y-3 text-xs">
-          <p className="font-bold text-[#0A2540]">Signaler une anomalie sur cette fiche produit</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <select
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2"
-            >
-              <option value="Information produit incomplète">Information produit incomplète</option>
-              <option value="Prix ou stock erroné">Prix ou stock erroné</option>
-              <option value="Contrefaçon ou description trompeuse">Description trompeuse</option>
-            </select>
-            <input
-              type="text"
-              placeholder="Précisions complémentaires (optionnel)"
-              value={reportDetails}
-              onChange={(e) => setReportDetails(e.target.value)}
-              className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 sm:col-span-2"
-            />
-          </div>
-          {reportStatus && <p className="font-semibold text-[#16A34A]">{reportStatus}</p>}
-          <div className="flex gap-2">
-            <button type="submit" className="rounded-xl bg-[#0A2540] px-4 py-1.5 font-semibold text-white">
-              Envoyer le signalement
-            </button>
-            <button
-              type="button"
-              onClick={() => setReportOpen(false)}
-              className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-1.5 font-semibold"
-            >
-              Fermer
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left: Image Gallery & Interactive Video/Preview */}
-        <div className="space-y-4 lg:col-span-7">
-          <div className="tb-card overflow-hidden">
-            {previewMode === 'video' ? (
-              <div className="relative flex aspect-[4/3] w-full flex-col items-center justify-center bg-[#061A2C] p-8 text-center text-white">
-                <PlayCircle className="h-14 w-14 text-[#FACC15]" />
-                <p className="mt-4 font-display text-lg font-bold">
-                  {product.videoPreviewLabel || `Aperçu démonstration · ${product.name}`}
-                </p>
-                <p className="mt-2 max-w-md text-sm text-[#DBEAFE]">
-                  {isDigital
-                    ? 'Aperçu des chapitres, supports PDF et séquences vidéo disponibles immédiatement après achat.'
-                    : `Contrôle qualité ${displayStore.name} · Finitions et accessoires inclus vérifiés avant expédition.`}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode('image')}
-                  className="mt-5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-                >
-                  Revenir aux photos
-                </button>
-              </div>
-            ) : (
-              <div className="relative aspect-[4/3] w-full bg-[#F1F5F9]">
-                <img
-                  src={galleryImages[selectedImageIdx] || store.image}
-                  alt={product.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-                {hasPromo && discountPct > 0 && (
-                  <span className="store-themed-bar absolute top-4 left-4 rounded-xl px-3 py-1 text-xs font-bold text-white shadow">
-                    -{discountPct}% Promo
-                  </span>
-                )}
-              </div>
+            <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540]">{product.name}</h1>
+            {store && (
+              <p className="text-xs text-slate-500 uppercase tracking-wider">{store.name}</p>
             )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {galleryImages.map((img, idx) => (
-              <button
-                key={`${img}-${idx}`}
-                type="button"
-                onClick={() => {
-                  setSelectedImageIdx(idx);
-                  setPreviewMode('image');
-                }}
-                style={
-                  previewMode === 'image' && selectedImageIdx === idx
-                    ? {
-                        borderColor: 'var(--store-border-strong)',
-                        boxShadow: '0 0 0 2px var(--store-ring)',
-                      }
-                    : undefined
-                }
-                className={`h-16 w-20 overflow-hidden rounded-xl border transition-all ${
-                  previewMode === 'image' && selectedImageIdx === idx
-                    ? ''
-                    : 'border-[#E2E8F0] opacity-80 hover:opacity-100'
-                }`}
-              >
-                <img src={img} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setPreviewMode('video')}
-              className={`inline-flex h-16 items-center gap-2 rounded-xl border px-4 text-xs font-semibold transition-all ${
-                previewMode === 'video'
-                  ? 'store-themed-btn border-transparent'
-                  : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#F8FAFC]'
+              onClick={() => onToggleFavorite(productId)}
+              className={`rounded-xl p-2.5 transition-colors ${
+                isFavorite
+                  ? 'bg-[#FEF3C7] text-[#D97706]'
+                  : 'bg-white border border-[#E2E8F0] text-slate-500 hover:bg-[#F8FAFC]'
               }`}
             >
-              <PlayCircle className="h-4 w-4 text-[#FACC15]" />
-              Aperçu vidéo / démo
+              <Star className="h-5 w-5" fill={isFavorite ? 'currentColor' : 'none'} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleCompare(productId)}
+              className={`rounded-xl p-2.5 transition-colors ${
+                isCompared
+                  ? 'bg-[#DBEAFE] text-[#2563EB]'
+                  : 'bg-white border border-[#E2E8F0] text-slate-500 hover:bg-[#F8FAFC]'
+              }`}
+            >
+              <Columns2 className="h-5 w-5" />
             </button>
           </div>
-
-          {/* Multi-boutique Offer Comparator */}
-          {productOffers.length > 0 && (
-            <div className="tb-card store-themed-border p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-sm font-bold text-[#0A2540]">
-                  Boutiques qui proposent ce produit ({productOffers.length})
-                </h2>
-                <span className="text-[11px] font-semibold text-[#16A34A]">
-                  Comparatif vendeurs vérifiés
-                </span>
-              </div>
-              <div className="space-y-2">
-                {productOffers.map((offer) => {
-                  const offerPrice = offer.promoPrice ?? offer.price;
-                  const isSelected = displayStore.id === offer.storeId;
-                  return (
-                    <div
-                      key={offer.id}
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
-                        isSelected ? 'store-themed-soft' : 'border-[#E2E8F0] bg-white'
-                      }`}
-                    >
-                      <div>
-                        <p className="flex items-center gap-1.5 font-bold text-[#0A2540]">
-                          {offer.storeName}
-                          {offer.verified && (
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#16A34A]">
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                              Vérifiée
-                            </span>
-                          )}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {offer.storeCity} · Expédition {offer.dispatchDays} j. · Rép. {offer.responseRate}% ·{' '}
-                          {offer.deliveryFee === 0 ? 'Port offert' : `Port ${formatAriary(offer.deliveryFee)}`}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <p className="font-bold tabular-nums text-[#0A2540]">{formatAriary(offerPrice)}</p>
-                          <p className="text-[11px] text-slate-500">{offer.stock} dispo.</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedOfferStoreId(offer.storeId)}
-                          className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold ${
-                            isSelected
-                              ? 'store-themed-btn'
-                              : 'border border-[#E2E8F0] text-[#0A2540] hover:bg-[#F8FAFC]'
-                          }`}
-                        >
-                          {isSelected ? 'Sélectionnée' : 'Choisir'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Right: Buy Box */}
-        <div className="lg:col-span-5">
-          <div className="tb-card store-themed-border sticky top-20 overflow-hidden">
-            <div className="store-themed-bar h-1.5 w-full" />
-            <div className="p-6">
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
-              <span>
-                {product.brand} · {category.name}
-              </span>
-              <button
-                type="button"
-                onClick={() => document.getElementById('avis-clients')?.scrollIntoView({ behavior: 'smooth' })}
-                className="inline-flex items-center gap-1 font-semibold text-[#0A2540] hover:text-[#2563EB]"
-              >
-                <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
-                {ratingValue.toFixed(1)} ({reviewTotal} avis)
-              </button>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="aspect-video rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden">
+              {product.images?.[0] ? (
+                <img src={product.images![0]} alt={product.name} className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                  <PackageCheck className="h-12 w-12" />
+                </div>
+              )}
             </div>
+          </div>
 
-            <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540]">{product.name}</h1>
-            <p className="mt-1 text-sm text-slate-600">{product.shortDescription || product.description}</p>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenStore(displayStore.slug)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold hover:underline ${displayStoreTheme.tagTextClass}`}
-              >
-                <StoreIcon className="h-3.5 w-3.5" />
-                {displayStoreTheme.shortTag} · Vendu par {displayStore.name} ({displayStore.city})
-                {displayStore.verified && ' · Vérifiée'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setChatOpen(true)}
-                data-testid="open-store-chat-inline"
-                className="store-themed-text inline-flex items-center gap-1 text-xs font-semibold hover:underline whitespace-nowrap shrink-0"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                Contacter le responsable
-              </button>
-            </div>
-
-            <div className="mt-4 border-y border-[#E2E8F0] py-4">
-              <div className="flex flex-wrap items-baseline gap-3">
-                <p className="text-3xl font-bold tabular-nums text-[#0A2540]">
-                  {formatAriary(volumeCalc.unitPrice)}
-                </p>
-                {hasPromo && (
-                  <>
-                    <span className="text-base text-slate-400 line-through tabular-nums">
-                      {formatAriary(activeVariant.price)}
-                    </span>
-                    <span className="rounded-lg bg-[#6D28D9]/10 px-2 py-0.5 text-xs font-bold text-[#6D28D9]">
-                      -{discountPct}%
-                    </span>
-                  </>
-                )}
-              </div>
-              {volumeCalc.appliedTier && (
-                <p className="mt-1 text-xs font-semibold text-[#16A34A]">
-                  Tarif volume appliqué (≥ {volumeCalc.appliedTier.minQty} unités)
+          <div className="lg:col-span-5 space-y-6">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540]">Prix</h2>
+              <p className="mt-1 text-3xl font-extrabold text-[#0A2540] tabular-nums">
+                {formatAriary(variant?.price ?? product.price)}
+              </p>
+              {variant?.promoPrice && variant.promoPrice < (variant?.price ?? product.price) && (
+                <p className="text-sm text-slate-500 line-through">
+                  {formatAriary(variant.promoPrice)}
                 </p>
               )}
-              <p className="mt-1 text-xs text-slate-500">
-                TVA {product.tvaRate}% incluse · Réf. <span className="font-mono">{product.reference}</span>
+              <p className="mt-2 text-sm text-slate-600">{stockRecord?.available ?? 0} en stock</p>
+
+              <div className="mt-6">
+                <button
+                  type="button"
+                  onClick={() => { if (variant && store) onAddToCart(product, variant, store, 1); }}
+                  disabled={!variant || !store || (stockRecord?.available ?? 0) === 0}
+                  className={`w-full rounded-xl px-5 py-3 text-sm font-semibold transition-colors ${
+                    !variant || !store || (stockRecord?.available ?? 0) === 0
+                      ? 'bg-slate-200 text-slate-500'
+                      : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                  }`}
+                >
+                  {variant && (stockRecord?.available ?? 0) > 0 ? 'Ajouter au panier' : 'Rupture de stock'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540]">Détails</h2>
+              <p className="mt-2 text-sm text-slate-600 whitespace-pre-wrap">
+                {product.description ?? 'Aucune description disponible.'}
               </p>
             </div>
 
-            {/* Mandatory Color + Size/Pointure Selection for Fashion & Footwear */}
-            {requiresSizeColor ? (
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A2540]">
-                    1. Couleur * :{' '}
-                    <span className={selectedColor ? 'store-themed-text' : 'text-[#F97316]'}>
-                      {selectedColor || 'À sélectionner'}
-                    </span>
-                  </label>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {uniqueColors.map((col) => (
-                      <button
-                        key={col}
-                        type="button"
-                        onClick={() => setSelectedColor(col)}
-                        className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
-                          selectedColor === col
-                            ? 'store-themed-active-pill'
-                            : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        {col}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A2540]">
-                    2. Taille / Pointure * :{' '}
-                    <span className={selectedSize ? 'store-themed-text' : 'text-[#F97316]'}>
-                      {selectedSize || 'À sélectionner'}
-                    </span>
-                  </label>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {uniqueSizes.map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setSelectedSize(sz)}
-                        className={`min-w-[44px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
-                          selectedSize === sz
-                            ? 'store-themed-active-pill'
-                            : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        {sz}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {!variantCheck.valid && (
-                  <p className="rounded-xl border border-[#F97316]/30 bg-orange-50 px-3 py-2 text-[11px] font-semibold text-[#F97316]">
-                    {variantCheck.reason}
-                  </p>
-                )}
-
-                <p className="text-xs text-slate-500">
-                  SKU : <span className="font-mono">{activeVariant.sku}</span> · Code-barres :{' '}
-                  <span className="font-mono">{activeVariant.barcode}</span>
-                </p>
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540]">Actions</h2>
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={onOpenAccount}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                >
+                  Mon compte
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenB2B(productId)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                >
+                  Devis B2B
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCompare}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                >
+                  Comparateur
+                </button>
               </div>
-            ) : (
-              /* Standard non-sized Variants */
-              <div className="mt-4 space-y-2.5">
-                <label className="block text-xs font-semibold text-[#0A2540]">
-                  Variante : <span className="store-themed-text">{activeVariant.name}</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {variants.map((v) => {
-                    const vStock = getVariantAvailableStock(v, product, stockByVariant);
-                    const vPrice = getEffectiveVariantPrice(v);
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => setSelectedVariantId(v.id)}
-                        className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all duration-[180ms] ${
-                          v.id === activeVariant.id
-                            ? 'store-themed-active-pill'
-                            : 'border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        <div>{v.name}</div>
-                        <div className="mt-0.5 text-[11px] font-normal text-slate-500 tabular-nums">
-                          {formatAriary(vPrice)} · {isDigital ? 'Illimité' : `${vStock} en stock`}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-slate-500">
-                  SKU : <span className="font-mono">{activeVariant.sku}</span> · Code-barres :{' '}
-                  <span className="font-mono">{activeVariant.barcode}</span>
-                </p>
-              </div>
-            )}
-
-            <div className="mt-4 flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-600">Disponibilité variante</span>
-              <span
-                className={`font-semibold tabular-nums ${
-                  isDigital
-                    ? 'text-[#6D28D9]'
-                    : available <= 0
-                      ? 'text-[#DC2626]'
-                      : available <= 5
-                        ? 'text-[#F97316]'
-                        : 'text-[#16A34A]'
-                }`}
-              >
-                {isDigital
-                  ? 'Accès numérique immédiat'
-                  : available > 0
-                    ? `${available} unité(s) en stock`
-                    : 'Rupture de stock'}
-              </span>
-            </div>
-
-            {/* Qty + Add to cart + Buy now */}
-            <div className="mt-5 flex items-center gap-2.5">
-              <input
-                type="number"
-                min={1}
-                max={isDigital ? 20 : Math.max(1, available)}
-                value={qty}
-                onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
-                aria-label="Quantité"
-                className="w-16 rounded-xl border border-[#E2E8F0] px-2.5 py-2.5 text-center text-sm font-semibold tabular-nums"
-              />
-              <button
-                type="button"
-                disabled={(!isDigital && available <= 0) || !variantCheck.valid}
-                onClick={() => {
-                  onAddToCart(product, activeVariant, displayStore, qty, false);
-                  setAddedNotice(true);
-                  window.setTimeout(() => setAddedNotice(false), 1800);
-                }}
-                className="store-themed-btn flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-40 sm:text-sm"
-              >
-                {addedNotice ? <Check className="h-4 w-4" /> : <ShoppingBag className="h-4 w-4" />}
-                {addedNotice ? 'Ajouté !' : 'Ajouter au panier'}
-              </button>
-              <button
-                type="button"
-                disabled={(!isDigital && available <= 0) || !variantCheck.valid}
-                onClick={() => onAddToCart(product, activeVariant, displayStore, qty, true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A2540] px-4 py-2.5 text-xs font-semibold text-white transition-all hover:bg-[#061A2C] disabled:opacity-40 sm:text-sm"
-              >
-                <Zap className="h-4 w-4 text-[#FACC15]" />
-                Acheter
-              </button>
-            </div>
-
-            {/* B2B Volume Tiers Box */}
-            {product.volumeTiers && product.volumeTiers.length > 0 && (
-              <div className="store-themed-soft mt-4 rounded-2xl border p-3.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-bold text-[#0A2540]">
-                    <Building2 className="store-themed-text h-3.5 w-3.5" />
-                    Tarifs dégressifs B2B (MOQ)
-                  </span>
-                  {onOpenB2B && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenB2B(product.id)}
-                      className="store-themed-text font-semibold hover:underline"
-                    >
-                      Demander un devis lot →
-                    </button>
-                  )}
-                </div>
-                <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
-                  {product.volumeTiers.map((tier) => (
-                    <div key={tier.minQty} className="rounded-lg bg-white px-2 py-1.5 text-center">
-                      <p className="text-slate-500">≥ {tier.minQty} u.</p>
-                      <p className="font-bold tabular-nums text-[#0A2540]">{formatAriary(tier.unitPrice)}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Guarantees & Delivery/Warranty/Return */}
-            <div className="store-themed-soft mt-5 space-y-2.5 rounded-2xl border p-4 text-xs text-slate-600">
-              <div className="flex items-start gap-2.5">
-                <Truck className="store-themed-text mt-0.5 h-4 w-4 shrink-0" />
-                <span>{product.deliveryEstimate || 'Livraison rapide ou retrait en boutique.'}</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
-                <span>{activeOffer?.warranty || product.warranty || 'Garantie boutique TechBoutique.'}</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <RotateCcw className="store-themed-text mt-0.5 h-4 w-4 shrink-0" />
-                <span>{activeOffer?.returnPolicy || product.returnPolicy || 'Retours acceptés sous 14 jours.'}</span>
-              </div>
-            </div>
             </div>
           </div>
         </div>
       </div>
-
-      {/* Detailed Description, Specs, Digital Syllabus & Q&A */}
-      <section className="tb-card store-themed-border mt-12 p-6 sm:p-8">
-        <div className="store-themed-border flex flex-wrap gap-2 border-b pb-4">
-          {[
-            { id: 'specs', label: 'Description & Caractéristiques' },
-            { id: 'qa', label: `Questions / Réponses (${questions.length})` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveInfoTab(tab.id as 'specs' | 'qa')}
-              className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-                activeInfoTab === tab.id
-                  ? 'store-themed-btn'
-                  : 'border border-[#E2E8F0] bg-white text-[#0A2540] hover:bg-[#F8FAFC]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {activeInfoTab === 'specs' && (
-          <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-6">
-              <h2 className="font-display text-lg font-bold text-[#0A2540]">Présentation détaillée</h2>
-              <p className="text-sm leading-relaxed text-slate-600">{product.description}</p>
-              {product.digitalModules && product.digitalModules.length > 0 && (
-                <div className="rounded-2xl border border-[#DBEAFE] bg-[#EFF6FF] p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                    Contenus inclus dans votre Bibliothèque Numérique
-                  </h3>
-                  <ul className="mt-3 space-y-2">
-                    {product.digitalModules.map((mod) => (
-                      <li key={mod.id} className="flex items-center justify-between text-xs text-[#0A2540]">
-                        <span className="font-medium">{mod.title}</span>
-                        <span className="text-slate-500">
-                          {mod.format.toUpperCase()} · {mod.durationLabel}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            <div className="lg:col-span-6">
-              <h2 className="font-display text-lg font-bold text-[#0A2540]">Caractéristiques techniques & attributs</h2>
-              <dl className="mt-4 divide-y divide-[#E2E8F0] rounded-2xl border border-[#E2E8F0]">
-                {(product.specs ?? []).map((sp) => (
-                  <div key={sp.label} className="flex justify-between gap-4 px-4 py-3 text-xs">
-                    <dt className="font-medium text-slate-500">{sp.label}</dt>
-                    <dd className="font-semibold text-[#0A2540]">{sp.value}</dd>
-                  </div>
-                ))}
-                {Object.entries(product.attributes).map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-4 px-4 py-3 text-xs">
-                    <dt className="capitalize font-medium text-slate-500">{k}</dt>
-                    <dd className="font-semibold text-[#0A2540]">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        )}
-
-        {activeInfoTab === 'qa' && (
-          <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-7">
-              {questions.length === 0 ? (
-                <p className="text-sm text-slate-500">Aucune question posée pour cet article. Posez votre question ci-contre.</p>
-              ) : (
-                questions.map((qa) => (
-                  <div key={qa.id} className="rounded-2xl border border-[#E2E8F0] p-4">
-                    <p className="text-sm font-bold text-[#0A2540]">Q : {qa.question}</p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Par {qa.authorName} · {new Date(qa.createdAt).toLocaleDateString('fr-FR')}
-                    </p>
-                    {qa.answer ? (
-                      <div className="store-themed-soft mt-3 rounded-xl border p-3 text-xs text-[#0A2540]">
-                        <span className="store-themed-text font-bold">{qa.answeredBy || store.name} :</span> {qa.answer}
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-xs font-medium text-[#F97316]">En attente de réponse du vendeur.</p>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="lg:col-span-5">
-              <form onSubmit={handleSubmitQuestion} className="store-themed-border rounded-2xl border bg-[#F8FAFC] p-5 space-y-3">
-                <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#0A2540]">
-                  <HelpCircle className="store-themed-text h-4 w-4" />
-                  Poser une question à {store.name}
-                </h3>
-                <input
-                  type="text"
-                  placeholder="Votre nom"
-                  value={qaAuthor}
-                  onChange={(e) => setQaAuthor(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <textarea
-                  rows={3}
-                  placeholder="Compatibilité, disponibilité, garantie..."
-                  value={qaText}
-                  onChange={(e) => setQaText(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                {qaStatus && <p className="text-xs font-medium text-[#16A34A]">{qaStatus}</p>}
-                <button type="submit" className="store-themed-btn w-full rounded-xl px-4 py-2 text-xs font-semibold">
-                  Envoyer la question
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Dedicated Client Reviews Component */}
-      <ProductReviewsSection
-        product={product}
-        reviews={reviews}
-        clientAccount={clientAccount}
-        hasPurchased={hasPurchasedProduct}
-        alreadyReviewed={alreadyReviewedProduct}
-        onReviewSubmitted={(rev) => {
-          setReviews((prev) => [rev, ...prev]);
-          setAlreadyReviewedProduct(true);
-        }}
-        onOpenAccount={onOpenAccount}
-      />
-
-      {/* Complementary Cross-Sell Products */}
-      {complementaryProducts.length > 0 && (
-        <section className="mt-12">
-          <h2 className="font-display text-xl font-bold text-[#0A2540]">
-            Produits complémentaires fréquemment associés
-          </h2>
-          <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {complementaryProducts.map((comp) => (
-              <div key={comp.product.id} className="tb-card tb-card-hover flex flex-col overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => onOpenProduct(comp.product.id)}
-                  className="aspect-[4/3] w-full overflow-hidden bg-[#F1F5F9]"
-                >
-                  <img
-                    src={comp.product.images[0] || comp.store.image}
-                    alt={comp.product.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-                <div className="flex flex-1 flex-col p-4">
-                  <p className="truncate text-xs text-slate-500">
-                    {comp.product.brand} · {comp.store.name}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onOpenProduct(comp.product.id)}
-                    className="mt-1 text-left font-display text-sm font-bold text-[#0A2540] hover:text-[#2563EB]"
-                  >
-                    {comp.product.name}
-                  </button>
-                  <p className="mt-auto pt-3 text-sm font-bold tabular-nums text-[#2563EB]">
-                    {formatAriary(comp.minPrice)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Similar Products */}
-      {similarProducts.length > 0 && (
-        <section className="mt-12">
-          <h2 className="font-display text-xl font-bold text-[#0A2540]">Produits similaires recommandés</h2>
-          <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {similarProducts.map((sim) => (
-              <div key={sim.product.id} className="tb-card tb-card-hover flex flex-col overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => onOpenProduct(sim.product.id)}
-                  className="aspect-[4/3] w-full overflow-hidden bg-[#F1F5F9]"
-                >
-                  <img
-                    src={sim.product.images[0] || sim.store.image}
-                    alt={sim.product.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-                <div className="flex flex-1 flex-col p-4">
-                  <p className="truncate text-xs text-slate-500">
-                    {sim.product.brand} · {sim.store.name}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onOpenProduct(sim.product.id)}
-                    className="mt-1 text-left font-display text-sm font-bold text-[#0A2540] hover:text-[#2563EB]"
-                  >
-                    {sim.product.name}
-                  </button>
-                  <p className="mt-auto pt-3 text-sm font-bold tabular-nums text-[#0A2540]">
-                    {formatAriary(sim.minPrice)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Section « Vous aimerez aussi » basée sur catégorie et tags */}
-      <YouMayAlsoLikeSection
-        snapshot={snapshot}
-        currentProduct={product}
-        currentCategory={category}
-        onOpenProduct={onOpenProduct}
-        onAddToCart={onAddToCart}
-      />
-
-      {/* Toast confirmation for Share action */}
-      {shareToast.visible && (
-        <div
-          data-testid="share-toast"
-          role="status"
-          aria-live="polite"
-          className="fixed right-4 bottom-20 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-[#16A34A]/30 bg-white px-4 py-3.5 shadow-[0_12px_32px_rgba(6,26,44,0.18)] dark:border-emerald-700/60 dark:bg-slate-900"
-        >
-          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#16A34A] dark:bg-emerald-950/70 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#0A2540] dark:text-slate-100">
-              {shareToast.ok
-                ? 'Lien copié dans le presse-papiers !'
-                : 'Impossible d’accéder automatiquement au presse-papiers'}
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {shareToast.url}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Fermer la notification"
-            onClick={() => setShareToast((prev) => ({ ...prev, visible: false }))}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0A2540] dark:hover:bg-slate-800 dark:hover:text-slate-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Floating Direct Store Manager Chat Window (Local State Simulation) */}
-      <StoreManagerChatWidget
-        store={displayStore}
-        product={product}
-        variant={activeVariant}
-        effectivePrice={volumeCalc.unitPrice}
-        availableStock={available}
-        isDigital={isDigital}
-        clientAccount={clientAccount}
-        isOpen={chatOpen}
-        onToggleOpen={setChatOpen}
-      />
     </div>
   );
 };

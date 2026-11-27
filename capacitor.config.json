@@ -2,6 +2,7 @@
   "appId": "mg.techboutique.app",
   "appName": "TechBoutique",
   "webDir": "frontend/dist",
+  "orientation": "portrait",
   "server": {
     "androidScheme": "https",
     "cleartext": false
@@ -10,11 +11,16 @@
     "backgroundColor": "#0A2540",
     "allowMixedContent": false
   },
+  "statusBar": {
+    "style": "DARK",
+    "backgroundColor": "#0A2540"
+  },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 1200,
       "backgroundColor": "#0A2540",
-      "showSpinner": false
+      "showSpinner": false,
+      "androidSplashResourceName": "splash"
     }
   }
 }

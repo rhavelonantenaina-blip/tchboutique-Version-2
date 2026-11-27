@@ -19,6 +19,7 @@ import {
   validatePromoCampaignDates,
   wouldCreateCategoryCycle,
 } from '../../../../shared/rules.ts';
+import { buildOtpAuthUrl, generateTotpSecret, verifyTotp } from '../../legacy/security/totp.ts';
 import type {
   AfterSalesCase,
   AuditLog,
@@ -26,6 +27,27 @@ import type {
   B2BQuoteOffer,
   B2BRfqRequest,
   CatalogSnapshot,
+  CatalogSetting,
+  CatalogImportJob,
+  CatalogExportJob,
+  SalesChannel,
+  BoutiqueSalesChannel,
+  Exploitant,
+  ExploitantDocument,
+  Membership,
+  OneTimeToken,
+  MfaFactor,
+  MessengerConversation,
+  MessengerMessage,
+  MessengerNotification,
+  MessengerParticipant,
+  MessengerKind,
+  MessengerAttachment,
+  LifecycleBlock,
+  LifecycleRequest,
+  EligibilityCheck,
+  Brand,
+  BrandRange,
   Category,
   ChannelType,
   ClientAccount,
@@ -40,6 +62,7 @@ import type {
   DigitalModule,
   DownloadLog,
   FaqItem,
+  InventoryLocation,
   LoyaltyTransaction,
   Order,
   OrderFrequency,
@@ -50,9 +73,13 @@ import type {
   PosSession,
   PaymentDestination,
   Product,
+  ProductMedia,
   ProductOffer,
+  ProductPriceHistory,
+  ProductPublication,
   ProductQuestion,
   ProductReview,
+  ProductStatus,
   ProductVariant,
   PromoCampaign,
   PromoCampaignKind,
@@ -64,12 +91,37 @@ import type {
   StaffSessionRecord,
   StaffRole,
   StaffUser,
+  StaffMessage,
+  StaffAttachment,
+  PushSubscription,
+  StockLot,
   StockMovement,
   StockRecord,
   StockReservation,
   Store,
   SubscriptionRecord,
+  SubscriptionOrder,
+  QuotaUsage,
+  SaaSInvoice,
+  SaaSPayment,
+  CreditNote,
+  Promotion,
+  OutboxEvent,
+  SaaSBillingEventInbox,
+  AccessDelegation,
+  MediaAsset,
+  PaymentRequest,
+  Delivery,
+  SubscriptionPlan,
+  SubscriptionStatus,
+  SupplierProduct,
   SupportTicket,
+} from '../../../../shared/types.ts';
+import {
+  getSubscriptionPlanCatalog,
+  VALID_SUBSCRIPTION_PLANS,
+  SUBSCRIPTION_PLAN_CATALOG,
+  VALID_SUBSCRIPTION_STATUSES,
 } from '../../../../shared/types.ts';
 import {
   INITIAL_CATEGORIES,
@@ -113,7 +165,20 @@ export class TechBoutiqueStore {
   paymentDestinations: PaymentDestination[] = [];
   staffUsers: StaffUser[] = [];
   staffSessions: StaffSessionRecord[] = [];
+  userPreferences: Map<string, Record<string, unknown>> = new Map();
   subscriptions: SubscriptionRecord[] = [];
+  subscriptionOrders: SubscriptionOrder[] = [];
+  saasInvoices: SaaSInvoice[] = [];
+  saasPayments: SaaSPayment[] = [];
+  creditNotes: CreditNote[] = [];
+  promotions: Promotion[] = [];
+  outboxEvents: OutboxEvent[] = [];
+  billingInbox: SaaSBillingEventInbox[] = [];
+  accessDelegations: AccessDelegation[] = [];
+  mediaAssets: (MediaAsset & { contentBase64: string })[] = [];
+  paymentRequests: PaymentRequest[] = [];
+  deliveries: Delivery[] = [];
+  loginAttempts: Map<string, { count: number; lockedUntil?: string }> = new Map();
   auditLogs: AuditLog[] = [];
 
   // Client & Hybrid B2C/B2B front-office state
@@ -130,7 +195,38 @@ export class TechBoutiqueStore {
   searchEvents: { query: string; resultsCount: number; createdAt: string }[] = [];
   notifications: ClientNotification[] = [];
   loyaltyTransactions: LoyaltyTransaction[] = [];
+
+  // Catalogue brands (CDC-BRAND)
+  brands: Brand[] = [];
+  // Catalogue ranges/collections (CDC-RANGE)
+  ranges: BrandRange[] = [];
+  // Catalogue settings (CDC-CATALOG-SETTINGS)
+  catalogSettings: CatalogSetting[] = [];
+  // Catalogue import/export (TECH-CATALOG-IMPORT-EXPORT)
+  catalogImportJobs: CatalogImportJob[] = [];
+  catalogExportJobs: CatalogExportJob[] = [];
+  // Sales channels (CDC_CANAUX_VENTE)
+  salesChannels: SalesChannel[] = [];
+  boutiqueSalesChannels: BoutiqueSalesChannel[] = [];
+  exploitants: Exploitant[] = [];
+  exploitantDocuments: ExploitantDocument[] = [];
+  memberships: Membership[] = [];
+  oneTimeTokens: OneTimeToken[] = [];
+  mfaFactors: MfaFactor[] = [];
   promoCampaigns: PromoCampaign[] = [];
+  staffMessages: StaffMessage[] = [];
+  pushSubscriptions: PushSubscription[] = [];
+  messengerConversations: MessengerConversation[] = [];
+  messengerMessages: MessengerMessage[] = [];
+  messengerNotifications: MessengerNotification[] = [];
+  lifecycleBlocks: LifecycleBlock[] = [];
+  lifecycleRequests: LifecycleRequest[] = [];
+  productMedia: ProductMedia[] = [];
+  supplierProducts: SupplierProduct[] = [];
+  inventoryLocations: InventoryLocation[] = [];
+  stockLots: StockLot[] = [];
+  priceHistory: ProductPriceHistory[] = [];
+  publications: ProductPublication[] = [];
   digitalProgress: Map<string, { completedModuleIds: string[]; lastVideoModuleId?: string; lastPlaybackSeconds?: number }> =
     new Map();
   downloadLogs: DownloadLog[] = [];
@@ -176,6 +272,53 @@ this.posSessions = loaded.posSessions;
       this.staffUsers = loaded.staffUsers;
       this.staffSessions = loaded.staffSessions;
       this.subscriptions = loaded.subscriptions;
+    this.subscriptionOrders = loaded.subscriptionOrders ?? [];
+    this.saasInvoices = loaded.saasInvoices ?? [];
+    this.saasPayments = loaded.saasPayments ?? [];
+    this.creditNotes = loaded.creditNotes ?? [];
+    this.promotions = loaded.promotions ?? [];
+    this.outboxEvents = loaded.outboxEvents ?? [];
+    this.billingInbox = loaded.billingInbox ?? [];
+    this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.subscriptionOrders = loaded.subscriptionOrders ?? [];
+    this.saasInvoices = loaded.saasInvoices ?? [];
+    this.saasPayments = loaded.saasPayments ?? [];
+    this.creditNotes = loaded.creditNotes ?? [];
+    this.promotions = loaded.promotions ?? [];
+    this.outboxEvents = loaded.outboxEvents ?? [];
+    this.billingInbox = loaded.billingInbox ?? [];
+    this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.saasInvoices = loaded.saasInvoices ?? [];
+      this.saasPayments = loaded.saasPayments ?? [];
+      this.creditNotes = loaded.creditNotes ?? [];
+      this.promotions = loaded.promotions ?? [];
+      this.outboxEvents = loaded.outboxEvents ?? [];
+    this.billingInbox = loaded.billingInbox ?? [];
+    this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.billingInbox = loaded.billingInbox ?? [];
+    this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
+      this.deliveries = loaded.deliveries ?? [];
       this.auditLogs = loaded.auditLogs;
       this.clientAccounts = loaded.clientAccounts;
       this.clientSessions = loaded.clientSessions;
@@ -191,7 +334,22 @@ this.posSessions = loaded.posSessions;
       this.notifications = loaded.notifications;
       this.downloadLogs = loaded.downloadLogs;
       this.loyaltyTransactions = loaded.loyaltyTransactions ?? [];
-      this.promoCampaigns = loaded.promoCampaigns ?? [];
+this.promoCampaigns = loaded.promoCampaigns ?? [];
+      this.staffMessages = loaded.staffMessages ?? [];
+      this.pushSubscriptions = loaded.pushSubscriptions ?? [];
+      this.messengerConversations = loaded.messengerConversations ?? [];
+      this.messengerMessages = loaded.messengerMessages ?? [];
+      this.messengerNotifications = loaded.messengerNotifications ?? [];
+    this.lifecycleBlocks = loaded.lifecycleBlocks ?? [];
+    this.lifecycleRequests = loaded.lifecycleRequests ?? [];
+      this.lifecycleBlocks = loaded.lifecycleBlocks ?? [];
+      this.lifecycleRequests = loaded.lifecycleRequests ?? [];
+      this.productMedia = loaded.productMedia ?? [];
+      this.supplierProducts = loaded.supplierProducts ?? [];
+      this.inventoryLocations = loaded.inventoryLocations ?? [];
+      this.stockLots = loaded.stockLots ?? [];
+      this.priceHistory = loaded.priceHistory ?? [];
+      this.publications = loaded.publications ?? [];
       this.digitalProgress = new Map(loaded.digitalProgress);
       this.trackingPollCounts = new Map(loaded.trackingPollCounts);
       this.catalogVersion = loaded.catalogVersion;
@@ -205,14 +363,35 @@ this.posSessions = loaded.posSessions;
         this.save();
       }
     } else {
-      this.seedStaffUsers();
-      this.seedCustomersAndOrders();
-      this.seedSubscriptions();
-      this.seedClientFrontOfficeData();
-      this.seedHybridB2BAndAfterSales();
-      this.seedPromoCampaigns();
+      const seedMode = (process.env.SEED_MODE ?? 'mock').toLowerCase();
+      if (seedMode === 'real' || seedMode === 'none') {
+        // Production : pas de données de démonstration. Uniquement le Superadmin.
+        this.seedSuperadminOnly();
+      } else {
+        this.seedStaffUsers();
+        this.seedCustomersAndOrders();
+        this.seedSubscriptions();
+        this.seedClientFrontOfficeData();
+        this.seedHybridB2BAndAfterSales();
+        this.seedPromoCampaigns();
+      }
       this.save();
     }
+  }
+
+  private seedSuperadminOnly(): void {
+    if (this.staffUsers.some((u) => u.role === 'SUPERADMIN')) return;
+    const email = process.env.SEED_SUPERADMIN_EMAIL ?? 'superadmin@techboutique.mg';
+    this.staffUsers.push({
+      id: 'usr-superadmin',
+      name: 'Superadmin',
+      email,
+      role: 'SUPERADMIN',
+      storeIds: [],
+      permissions: ROLE_PERMISSIONS.SUPERADMIN,
+      active: true,
+      passwordHash: hashPassword(process.env.SEED_SUPERADMIN_PASSWORD ?? crypto.randomUUID() + crypto.randomUUID()),
+    });
   }
 
   get databaseMode(): 'sqlite-memory' | 'sqlite-persistent' | 'sqlite+postgres' {
@@ -240,6 +419,17 @@ this.posSessions = loaded.posSessions;
       staffUsers: this.staffUsers,
       staffSessions: this.staffSessions,
       subscriptions: this.subscriptions,
+      subscriptionOrders: this.subscriptionOrders,
+      saasInvoices: this.saasInvoices,
+      saasPayments: this.saasPayments,
+      creditNotes: this.creditNotes,
+      promotions: this.promotions,
+      outboxEvents: this.outboxEvents,
+      billingInbox: this.billingInbox,
+      accessDelegations: this.accessDelegations,
+      mediaAssets: this.mediaAssets,
+      paymentRequests: this.paymentRequests,
+      deliveries: this.deliveries,
       auditLogs: this.auditLogs,
       clientAccounts: this.clientAccounts,
       clientSessions: this.clientSessions,
@@ -256,6 +446,19 @@ this.posSessions = loaded.posSessions;
       downloadLogs: this.downloadLogs,
       loyaltyTransactions: this.loyaltyTransactions,
       promoCampaigns: this.promoCampaigns,
+      staffMessages: this.staffMessages,
+      pushSubscriptions: this.pushSubscriptions,
+      messengerConversations: this.messengerConversations,
+      messengerMessages: this.messengerMessages,
+      messengerNotifications: this.messengerNotifications,
+      lifecycleBlocks: this.lifecycleBlocks,
+      lifecycleRequests: this.lifecycleRequests,
+      productMedia: this.productMedia,
+      supplierProducts: this.supplierProducts,
+      inventoryLocations: this.inventoryLocations,
+      stockLots: this.stockLots,
+      priceHistory: this.priceHistory,
+      publications: this.publications,
       digitalProgress: Array.from(this.digitalProgress.entries()),
       trackingPollCounts: Array.from(this.trackingPollCounts.entries()),
     };
@@ -303,6 +506,17 @@ this.posSessions = loaded.posSessions;
     this.staffUsers = loaded.staffUsers;
     this.staffSessions = loaded.staffSessions;
     this.subscriptions = loaded.subscriptions;
+    this.subscriptionOrders = loaded.subscriptionOrders ?? [];
+    this.saasInvoices = loaded.saasInvoices ?? [];
+    this.saasPayments = loaded.saasPayments ?? [];
+    this.creditNotes = loaded.creditNotes ?? [];
+    this.promotions = loaded.promotions ?? [];
+    this.outboxEvents = loaded.outboxEvents ?? [];
+    this.billingInbox = loaded.billingInbox ?? [];
+    this.accessDelegations = loaded.accessDelegations ?? [];
+    this.mediaAssets = loaded.mediaAssets ?? [];
+    this.paymentRequests = loaded.paymentRequests ?? [];
+    this.deliveries = loaded.deliveries ?? [];
     this.auditLogs = loaded.auditLogs;
     this.clientAccounts = loaded.clientAccounts;
     this.clientSessions = loaded.clientSessions;
@@ -319,6 +533,19 @@ this.posSessions = loaded.posSessions;
     this.downloadLogs = loaded.downloadLogs;
     this.loyaltyTransactions = loaded.loyaltyTransactions ?? [];
     this.promoCampaigns = loaded.promoCampaigns ?? [];
+    this.staffMessages = loaded.staffMessages ?? [];
+    this.pushSubscriptions = loaded.pushSubscriptions ?? [];
+    this.messengerConversations = loaded.messengerConversations ?? [];
+    this.messengerMessages = loaded.messengerMessages ?? [];
+    this.messengerNotifications = loaded.messengerNotifications ?? [];
+    this.lifecycleBlocks = loaded.lifecycleBlocks ?? [];
+    this.lifecycleRequests = loaded.lifecycleRequests ?? [];
+    this.productMedia = loaded.productMedia ?? [];
+    this.supplierProducts = loaded.supplierProducts ?? [];
+    this.inventoryLocations = loaded.inventoryLocations ?? [];
+    this.stockLots = loaded.stockLots ?? [];
+    this.priceHistory = loaded.priceHistory ?? [];
+    this.publications = loaded.publications ?? [];
     this.digitalProgress = new Map(loaded.digitalProgress);
     this.trackingPollCounts = new Map(loaded.trackingPollCounts);
     this.catalogVersion = loaded.catalogVersion;
@@ -411,7 +638,7 @@ this.posSessions = loaded.posSessions;
         storeIds: this.stores.map((s) => s.id),
         permissions: ROLE_PERMISSIONS.SUPERADMIN,
         active: true,
-        passwordHash: hashPassword('SuperAdmin2026!'),
+        passwordHash: hashPassword(process.env.SEED_SUPERADMIN_PASSWORD ?? crypto.randomUUID() + crypto.randomUUID()),
       },
       {
         id: 'usr-admin-technova',
@@ -614,20 +841,28 @@ this.posSessions = loaded.posSessions;
   }
 
   private seedSubscriptions(): void {
-    const planPrices = { starter: 75000, pro: 150000, enterprise: 320000 };
     const now = new Date().toISOString();
-    this.subscriptions = this.stores.map((s, idx) => ({
-      id: `sub-${idx + 1}`,
-      storeId: s.id,
-      storeName: s.name,
-      plan: s.subscriptionPlan,
-      monthlyFee: planPrices[s.subscriptionPlan],
-      status: 'active',
-      renewalDate: '2026-12-01',
-      billingNote: undefined,
-      createdAt: now,
-      updatedAt: now,
-    }));
+    const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    this.subscriptions = this.stores.map((s, idx) => {
+      const catalog = getSubscriptionPlanCatalog(s.subscriptionPlan as SubscriptionPlan);
+      return {
+        id: `sub-${idx + 1}`,
+        storeId: s.id,
+        storeName: s.name,
+        plan: (s.subscriptionPlan as SubscriptionPlan) ?? 'trial',
+        monthlyFee: catalog?.monthlyFee ?? 0,
+        annualFee: catalog?.annualFee ?? 0,
+        status: 'trial',
+        renewalDate: '2026-12-01',
+        trialEndsAt,
+        quotaUsers: catalog?.quotaUsers ?? 0,
+        quotaProducts: catalog?.quotaProducts ?? null,
+        quotaSales: catalog?.quotaSales ?? null,
+        billingNote: undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
   }
 
   private seedClientFrontOfficeData(): void {
@@ -1055,6 +1290,12 @@ this.posSessions = loaded.posSessions;
     if (role === 'ADMIN' && actor.role !== 'SUPERADMIN') {
       return { ok: false, error: 'Seul le superadmin peut créer un administrateur de boutique.' };
     }
+    if (actor.role === 'SUPERADMIN' && role !== 'ADMIN') {
+      return {
+        ok: false,
+        error: "Le superadmin ne crée que des comptes ADMIN de boutique. Les comptes Manager, Caissier et Livreur sont créés par l'administrateur de chaque boutique.",
+      };
+    }
 
     const email = String(input.email ?? '').trim().toLowerCase().slice(0, 160);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || this.staffUsers.some((user) => user.email.toLowerCase() === email)) {
@@ -1211,6 +1452,49 @@ this.posSessions = loaded.posSessions;
     }
   }
 
+  // M00 — Sessions (self)
+  listStaffSessions(userId: string): StaffSessionRecord[] {
+    return this.staffSessions
+      .filter((s) => s.userId === userId && !s.revokedAt)
+      .map((s) => clone(s));
+  }
+
+  revokeOwnSession(userId: string, sessionId: string): { ok: true } | { ok: false; error: string } {
+    const sess = this.staffSessions.find((s) => s.id === sessionId && s.userId === userId);
+    if (!sess) return { ok: false, error: 'Session introuvable.' };
+    if (!sess.revokedAt) {
+      sess.revokedAt = new Date().toISOString();
+      this.save();
+    }
+    return { ok: true };
+  }
+
+  revokeAllStaffSessions(userId: string, exceptSessionId?: string): number {
+    let count = 0;
+    const now = new Date().toISOString();
+    for (const s of this.staffSessions) {
+      if (s.userId === userId && !s.revokedAt && s.id !== exceptSessionId) {
+        s.revokedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
+  }
+
+  // M00 — Préférences utilisateur (non financières)
+  getPreferences(userId: string): Record<string, unknown> {
+    return clone(this.userPreferences.get(userId) ?? {});
+  }
+
+  updatePreferences(userId: string, patch: Record<string, unknown>): Record<string, unknown> {
+    const current = this.userPreferences.get(userId) ?? {};
+    const next = { ...current, ...patch };
+    this.userPreferences.set(userId, next);
+    this.save();
+    return clone(next);
+  }
+
   resolveClientSession(clientId: string, sessionId?: string): PublicClientAccount | null {
     const account = this.clientAccounts.find((c) => c.id === clientId);
     if (!account) return null;
@@ -1254,6 +1538,7 @@ this.posSessions = loaded.posSessions;
     email?: string;
     phone?: string;
     password: string;
+    storeId?: string;
     deviceLabel: string;
     ipAddress: string;
   }): { ok: true; account: PublicClientAccount; session: ClientSessionRecord } | { ok: false; error: string } {
@@ -1283,7 +1568,7 @@ this.posSessions = loaded.posSessions;
       email,
       phone,
       addresses: [],
-      storeIds: [],
+      storeIds: input.storeId ? [input.storeId] : [],
       status: 'active',
       notes: 'Compte créé via inscription Marketplace',
       creditBalance: 0,
@@ -1478,6 +1763,11 @@ this.posSessions = loaded.posSessions;
     if (input.parentId && !parent) {
       return { ok: false, error: 'Catégorie parente introuvable.' };
     }
+    // Max depth validation (SECURITY-TEST-CATEGORY §20)
+    const newLevel = parent ? parent.level + 1 : 0;
+    if (newLevel > 5) {
+      return { ok: false, error: 'Profondeur maximale (5 niveaux) dépassée.' };
+    }
 
     const cat: Category = {
       id: `cat-${crypto.randomUUID().slice(0, 8)}`,
@@ -1485,7 +1775,7 @@ this.posSessions = loaded.posSessions;
       slug,
       name,
       parentId: parent ? parent.id : null,
-      level: parent ? parent.level + 1 : 0,
+      level: newLevel,
       status: input.status ?? 'active',
       order: input.order ?? this.categories.length + 1,
       description: input.description ?? '',
@@ -1499,6 +1789,7 @@ this.posSessions = loaded.posSessions;
       channels: input.channels?.length ? input.channels : ['pos', 'web', 'mobile', 'marketplace'],
       attributes: input.attributes ?? [],
       supportsSize: input.supportsSize ?? parent?.supportsSize ?? false,
+      version: 1,
     };
 
     this.categories.push(cat);
@@ -1541,6 +1832,11 @@ this.posSessions = loaded.posSessions;
     }
 
     const parent = nextParentId ? this.categories.find((c) => c.id === nextParentId) : null;
+    const newLevel = parent ? parent.level + 1 : 0;
+    // Max depth validation
+    if (newLevel > 5) {
+      return { ok: false, error: 'Profondeur maximale (5 niveaux) dépassée.' };
+    }
     const updated: Category = {
       ...current,
       ...patch,
@@ -1548,7 +1844,8 @@ this.posSessions = loaded.posSessions;
       slug: nextSlug,
       code: nextCode,
       parentId: nextParentId,
-      level: parent ? parent.level + 1 : 0,
+      level: newLevel,
+      version: (current.version ?? 1) + 1,
     };
     this.categories[idx] = updated;
     this.bumpVersion();
@@ -1589,6 +1886,1157 @@ this.posSessions = loaded.posSessions;
     return { ok: true };
   }
 
+  setCategoryStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: Category['status'],
+  ): { ok: true; category: Category } | { ok: false; error: string } {
+    const idx = this.categories.findIndex((c) => c.id === id);
+    if (idx === -1) return { ok: false, error: 'Catégorie introuvable.' };
+    const current = this.categories[idx];
+    current.status = status;
+    current.version = (current.version ?? 1) + 1;
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: id,
+      action: status === 'archived' ? 'archive' : 'restore',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Catégorie ${current.name} → ${status}`,
+    });
+    this.save();
+    return { ok: true, category: clone(current) };
+  }
+
+  // ============================================================================
+  // Brand module (CDC-BRAND)
+  // ============================================================================
+
+  listBrands(actor: PublicStaffUser): Brand[] {
+    return this.brands.map((b) => clone(b));
+  }
+
+  createBrand(
+    actor: PublicStaffUser,
+    input: Partial<Brand>,
+  ): { ok: true; brand: Brand } | { ok: false; error: string } {
+    const name = (input.name ?? '').trim();
+    const code = (input.code ?? '').trim().toUpperCase();
+    if (!name || !code) {
+      return { ok: false, error: 'Nom et code obligatoires.' };
+    }
+    if (this.brands.some((b) => b.code === code)) {
+      return { ok: false, error: `Le code "${code}" existe déjà.` };
+    }
+    const slug = slugify(input.slug || name);
+    if (this.brands.some((b) => b.slug === slug)) {
+      return { ok: false, error: `Le slug "${slug}" existe déjà.` };
+    }
+    const now = new Date().toISOString();
+    const brand: Brand = {
+      id: `brand-${crypto.randomUUID().slice(0, 8)}`,
+      code,
+      slug,
+      name,
+      description: input.description,
+      shortDescription: input.shortDescription,
+      logoUrl: input.logoUrl,
+      bannerUrl: input.bannerUrl,
+      colorPrimary: input.colorPrimary,
+      colorSecondary: input.colorSecondary,
+      country: input.country,
+      website: input.website,
+      email: input.email,
+      phone: input.phone,
+      address: input.address,
+      foundedYear: input.foundedYear,
+      status: input.status ?? 'ACTIVE',
+      featured: input.featured ?? false,
+      visiblePublic: input.visiblePublic ?? true,
+      showInNav: input.showInNav ?? true,
+      showInFilters: input.showInFilters ?? true,
+      showOnProductPage: input.showOnProductPage ?? true,
+      publicPageEnabled: input.publicPageEnabled ?? true,
+      sortOrder: input.sortOrder ?? this.brands.length + 1,
+      metaTitle: input.metaTitle,
+      metaDescription: input.metaDescription,
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    };
+    this.brands.push(brand);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'brand',
+      entityId: brand.id,
+      action: 'create',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Création marque ${brand.name} (${brand.code})`,
+    });
+    this.save();
+    return { ok: true, brand: clone(brand) };
+  }
+
+  updateBrand(
+    actor: PublicStaffUser,
+    id: string,
+    patch: Partial<Brand>,
+  ): { ok: true; brand: Brand } | { ok: false; error: string } {
+    const idx = this.brands.findIndex((b) => b.id === id);
+    if (idx === -1) return { ok: false, error: 'Marque introuvable.' };
+    const current = this.brands[idx];
+    if (patch.name !== undefined) current.name = String(patch.name).trim().slice(0, 150);
+    if (patch.code !== undefined) {
+      const newCode = String(patch.code).trim().toUpperCase();
+      if (this.brands.some((b) => b.id !== id && b.code === newCode)) {
+        return { ok: false, error: 'Ce code est déjà utilisé.' };
+      }
+      current.code = newCode;
+    }
+    if (patch.slug !== undefined) {
+      const newSlug = slugify(String(patch.slug));
+      if (this.brands.some((b) => b.id !== id && b.slug === newSlug)) {
+        return { ok: false, error: 'Ce slug est déjà utilisé.' };
+      }
+      current.slug = newSlug;
+    }
+    if (patch.description !== undefined) current.description = patch.description;
+    if (patch.shortDescription !== undefined) current.shortDescription = patch.shortDescription;
+    if (patch.logoUrl !== undefined) current.logoUrl = patch.logoUrl;
+    if (patch.bannerUrl !== undefined) current.bannerUrl = patch.bannerUrl;
+    if (patch.country !== undefined) current.country = patch.country;
+    if (patch.website !== undefined) current.website = patch.website;
+    if (patch.status !== undefined) current.status = patch.status;
+    if (patch.featured !== undefined) current.featured = Boolean(patch.featured);
+    if (patch.visiblePublic !== undefined) current.visiblePublic = Boolean(patch.visiblePublic);
+    if (patch.sortOrder !== undefined) current.sortOrder = Math.max(0, Number(patch.sortOrder));
+    current.version = (current.version ?? 1) + 1;
+    current.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'brand',
+      entityId: id,
+      action: 'update',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Mise à jour marque ${current.name}`,
+    });
+    this.save();
+    return { ok: true, brand: clone(current) };
+  }
+
+  setBrandStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: Brand['status'],
+  ): { ok: true; brand: Brand } | { ok: false; error: string } {
+    const idx = this.brands.findIndex((b) => b.id === id);
+    if (idx === -1) return { ok: false, error: 'Marque introuvable.' };
+    const current = this.brands[idx];
+    current.status = status;
+    current.version = (current.version ?? 1) + 1;
+    current.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'brand',
+      entityId: id,
+      action: status === 'ARCHIVED' ? 'archive' : 'status_change',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Marque ${current.name} → ${status}`,
+    });
+    this.save();
+    return { ok: true, brand: clone(current) };
+  }
+
+  deleteBrand(actor: PublicStaffUser, id: string): { ok: true } | { ok: false; error: string } {
+    const idx = this.brands.findIndex((b) => b.id === id);
+    if (idx === -1) return { ok: false, error: 'Marque introuvable.' };
+    const brand = this.brands[idx];
+    // Check if used by products
+    const usedByProducts = this.products.some((p) => p.brand === brand.name);
+    if (usedByProducts) {
+      return { ok: false, error: 'Cette marque est utilisée par des produits. Désactivez-la ou archivez-la.' };
+    }
+    this.brands.splice(idx, 1);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'brand',
+      entityId: id,
+      action: 'delete',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Suppression marque ${brand.name}`,
+    });
+    this.save();
+    return { ok: true };
+  }
+
+  seedBrands(): void {
+    if (this.brands.length > 0) return;
+    const now = new Date().toISOString();
+    const seedData: Array<{ name: string; code: string; country?: string }> = [
+      { name: 'Lenovo', code: 'LENOVO', country: 'Chine' },
+      { name: 'HP', code: 'HP', country: 'États-Unis' },
+      { name: 'Dell', code: 'DELL', country: 'États-Unis' },
+      { name: 'ASUS', code: 'ASUS', country: 'Taïwan' },
+      { name: 'TP-Link', code: 'TPLINK', country: 'Chine' },
+      { name: 'MikroTik', code: 'MIKROTIK', country: 'Lettonie' },
+      { name: 'Samsung', code: 'SAMSUNG', country: 'Corée du Sud' },
+      { name: 'Apple', code: 'APPLE', country: 'États-Unis' },
+      { name: 'Techzone', code: 'TECHZONE', country: 'Madagascar' },
+    ];
+    this.brands = seedData.map((b, i) => ({
+      id: `brand-${i + 1}`,
+      code: b.code,
+      slug: slugify(b.name),
+      name: b.name,
+      country: b.country,
+      status: 'ACTIVE',
+      featured: i < 3,
+      visiblePublic: true,
+      showInNav: true,
+      showInFilters: true,
+      showOnProductPage: true,
+      publicPageEnabled: true,
+      sortOrder: i + 1,
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    }));
+  }
+
+  // ============================================================================
+  // Range/Collection module (CDC-RANGE)
+  // ============================================================================
+
+  listRanges(actor: PublicStaffUser): BrandRange[] {
+    return this.ranges.map((r) => clone(r));
+  }
+
+  createRange(
+    actor: PublicStaffUser,
+    input: Partial<BrandRange>,
+  ): { ok: true; range: BrandRange } | { ok: false; error: string } {
+    const name = (input.name ?? '').trim();
+    const code = (input.code ?? '').trim().toUpperCase();
+    const brandId = input.brandId;
+    if (!name || !code || !brandId) {
+      return { ok: false, error: 'Nom, code et marque obligatoires.' };
+    }
+    const brand = this.brands.find((b) => b.id === brandId);
+    if (!brand) return { ok: false, error: 'Marque introuvable.' };
+    if (this.ranges.some((r) => r.brandId === brandId && r.code === code)) {
+      return { ok: false, error: `Le code "${code}" existe déjà pour cette marque.` };
+    }
+    const slug = slugify(input.slug || name);
+    if (this.ranges.some((r) => r.brandId === brandId && r.slug === slug)) {
+      return { ok: false, error: `Le slug "${slug}" existe déjà pour cette marque.` };
+    }
+    const now = new Date().toISOString();
+    const range: BrandRange = {
+      id: `range-${crypto.randomUUID().slice(0, 8)}`,
+      brandId,
+      code,
+      slug,
+      name,
+      type: input.type ?? 'RANGE',
+      description: input.description,
+      shortDescription: input.shortDescription,
+      logoUrl: input.logoUrl,
+      bannerUrl: input.bannerUrl,
+      colorPrimary: input.colorPrimary,
+      colorSecondary: input.colorSecondary,
+      status: input.status ?? 'ACTIVE',
+      featured: input.featured ?? false,
+      visiblePublic: input.visiblePublic ?? true,
+      showInFilters: input.showInFilters ?? true,
+      showInNav: input.showInNav ?? false,
+      publicPageEnabled: input.publicPageEnabled ?? true,
+      sortOrder: input.sortOrder ?? this.ranges.length + 1,
+      metaTitle: input.metaTitle,
+      metaDescription: input.metaDescription,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    };
+    this.ranges.push(range);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'range',
+      entityId: range.id,
+      action: 'create',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Création gamme ${range.name} (${range.code})`,
+    });
+    this.save();
+    return { ok: true, range: clone(range) };
+  }
+
+  updateRange(
+    actor: PublicStaffUser,
+    id: string,
+    patch: Partial<BrandRange>,
+  ): { ok: true; range: BrandRange } | { ok: false; error: string } {
+    const idx = this.ranges.findIndex((r) => r.id === id);
+    if (idx === -1) return { ok: false, error: 'Gamme introuvable.' };
+    const current = this.ranges[idx];
+    if (patch.name !== undefined) current.name = String(patch.name).trim().slice(0, 150);
+    if (patch.code !== undefined) {
+      const newCode = String(patch.code).trim().toUpperCase();
+      if (this.ranges.some((r) => r.id !== id && r.brandId === current.brandId && r.code === newCode)) {
+        return { ok: false, error: 'Ce code est déjà utilisé pour cette marque.' };
+      }
+      current.code = newCode;
+    }
+    if (patch.slug !== undefined) {
+      const newSlug = slugify(String(patch.slug));
+      if (this.ranges.some((r) => r.id !== id && r.brandId === current.brandId && r.slug === newSlug)) {
+        return { ok: false, error: 'Ce slug est déjà utilisé pour cette marque.' };
+      }
+      current.slug = newSlug;
+    }
+    if (patch.description !== undefined) current.description = patch.description;
+    if (patch.type !== undefined) current.type = patch.type;
+    if (patch.status !== undefined) current.status = patch.status;
+    if (patch.featured !== undefined) current.featured = Boolean(patch.featured);
+    if (patch.visiblePublic !== undefined) current.visiblePublic = Boolean(patch.visiblePublic);
+    if (patch.sortOrder !== undefined) current.sortOrder = Math.max(0, Number(patch.sortOrder));
+    current.version = (current.version ?? 1) + 1;
+    current.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'range',
+      entityId: id,
+      action: 'update',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Mise à jour gamme ${current.name}`,
+    });
+    this.save();
+    return { ok: true, range: clone(current) };
+  }
+
+  setRangeStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: BrandRange['status'],
+  ): { ok: true; range: BrandRange } | { ok: false; error: string } {
+    const idx = this.ranges.findIndex((r) => r.id === id);
+    if (idx === -1) return { ok: false, error: 'Gamme introuvable.' };
+    const current = this.ranges[idx];
+    current.status = status;
+    current.version = (current.version ?? 1) + 1;
+    current.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'range',
+      entityId: id,
+      action: status === 'ARCHIVED' ? 'archive' : 'status_change',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Gamme ${current.name} → ${status}`,
+    });
+    this.save();
+    return { ok: true, range: clone(current) };
+  }
+
+  deleteRange(actor: PublicStaffUser, id: string): { ok: true } | { ok: false; error: string } {
+    const idx = this.ranges.findIndex((r) => r.id === id);
+    if (idx === -1) return { ok: false, error: 'Gamme introuvable.' };
+    const range = this.ranges[idx];
+    // Check if used by products (by rangeId or name match)
+    const used = this.products.some((p) => (p as any).rangeId === id || (p as any).rangeName === range.name);
+    if (used) {
+      return { ok: false, error: 'Cette gamme est utilisée par des produits. Désactivez-la ou archivez-la.' };
+    }
+    this.ranges.splice(idx, 1);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'range',
+      entityId: id,
+      action: 'delete',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Suppression gamme ${range.name}`,
+    });
+    this.save();
+    return { ok: true };
+  }
+
+  seedRanges(): void {
+    if (this.ranges.length > 0) return;
+    const now = new Date().toISOString();
+    const seedData: Array<{ brandCode: string; name: string; code: string; type: 'RANGE' | 'COLLECTION' }> = [
+      { brandCode: 'LENOVO', name: 'ThinkPad', code: 'THINKPAD', type: 'RANGE' },
+      { brandCode: 'LENOVO', name: 'IdeaPad', code: 'IDEAPAD', type: 'RANGE' },
+      { brandCode: 'LENOVO', name: 'Legion', code: 'LEGION', type: 'RANGE' },
+      { brandCode: 'TPLINK', name: 'Archer', code: 'ARCHER', type: 'RANGE' },
+      { brandCode: 'TPLINK', name: 'Deco', code: 'DECO', type: 'RANGE' },
+      { brandCode: 'SAMSUNG', name: 'Galaxy S', code: 'GALAXYS', type: 'SERIES' as any },
+    ];
+    this.ranges = seedData.map((r, i) => {
+      const brand = this.brands.find((b) => b.code === r.brandCode);
+      return {
+        id: `range-${i + 1}`,
+        brandId: brand?.id ?? '',
+        code: r.code,
+        slug: slugify(r.name),
+        name: r.name,
+        type: r.type,
+        status: 'ACTIVE',
+        featured: i < 2,
+        visiblePublic: true,
+        showInFilters: true,
+        showInNav: false,
+        publicPageEnabled: true,
+        sortOrder: i + 1,
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+      };
+    });
+  }
+
+  // ============================================================================
+  // Catalog Settings module (CDC-CATALOG-SETTINGS)
+  // ============================================================================
+
+  getCatalogSettings(actor: PublicStaffUser): CatalogSetting[] {
+    return this.catalogSettings.map((s) => clone(s));
+  }
+
+  getCatalogSetting(key: string): CatalogSetting | undefined {
+    return this.catalogSettings.find((s) => s.key === key);
+  }
+
+  setCatalogSetting(
+    actor: PublicStaffUser,
+    key: string,
+    value: unknown,
+  ): { ok: true; setting: CatalogSetting } | { ok: false; error: string } {
+    const existing = this.catalogSettings.find((s) => s.key === key);
+    if (existing) {
+      if (existing.locked) {
+        return { ok: false, error: 'Ce paramètre est verrouillé par le système.' };
+      }
+      if (!existing.overridable) {
+        return { ok: false, error: 'Ce paramètre ne peut pas être surchargé.' };
+      }
+      existing.value = value;
+      existing.source = 'TENANT';
+      existing.version = (existing.version ?? 1) + 1;
+      existing.updatedAt = new Date().toISOString();
+      this.bumpVersion();
+      this.addAudit({
+        entityType: 'category',
+        entityId: key,
+        action: 'setting.update',
+        actorId: actor.id,
+        actorName: actor.name,
+        storeId: null,
+        summary: `Paramètre ${key} mis à jour`,
+      });
+      this.save();
+      return { ok: true, setting: clone(existing) };
+    }
+    // Create new setting
+    const now = new Date().toISOString();
+    const setting: CatalogSetting = {
+      key,
+      section: key.split('.')[0] ?? 'general',
+      value,
+      valueType: typeof value === 'number' ? 'NUMBER' : typeof value === 'boolean' ? 'BOOLEAN' : 'STRING',
+      defaultValue: value,
+      source: 'TENANT',
+      sensitive: false,
+      public: false,
+      locked: false,
+      overridable: true,
+      version: 1,
+      updatedAt: now,
+    };
+    this.catalogSettings.push(setting);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: key,
+      action: 'setting.create',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Paramètre ${key} créé`,
+    });
+    this.save();
+    return { ok: true, setting: clone(setting) };
+  }
+
+  resetCatalogSetting(
+    actor: PublicStaffUser,
+    key: string,
+  ): { ok: true; setting: CatalogSetting } | { ok: false; error: string } {
+    const existing = this.catalogSettings.find((s) => s.key === key);
+    if (!existing) {
+      return { ok: false, error: 'Paramètre introuvable.' };
+    }
+    if (existing.locked) {
+      return { ok: false, error: 'Ce paramètre est verrouillé.' };
+    }
+    existing.value = existing.defaultValue;
+    existing.source = 'SYSTEM';
+    existing.version = (existing.version ?? 1) + 1;
+    existing.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: key,
+      action: 'setting.reset',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Paramètre ${key} réinitialisé`,
+    });
+    this.save();
+    return { ok: true, setting: clone(existing) };
+  }
+
+  seedCatalogSettings(): void {
+    if (this.catalogSettings.length > 0) return;
+    const now = new Date().toISOString();
+    this.catalogSettings = [
+      { key: 'general.catalogName', section: 'general', value: 'Catalogue Techzone', valueType: 'STRING', defaultValue: 'Catalogue Techzone', source: 'SYSTEM', sensitive: false, public: true, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'general.currency', section: 'general', value: 'MGA', valueType: 'STRING', defaultValue: 'MGA', source: 'SYSTEM', sensitive: false, public: true, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'general.productsPerPage', section: 'general', value: 24, valueType: 'NUMBER', defaultValue: 24, source: 'SYSTEM', sensitive: false, public: true, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'product.requireBrand', section: 'products', value: false, valueType: 'BOOLEAN', defaultValue: false, source: 'SYSTEM', sensitive: false, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'product.requireCategory', section: 'products', value: true, valueType: 'BOOLEAN', defaultValue: true, source: 'SYSTEM', sensitive: false, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'product.requirePrice', section: 'products', value: true, valueType: 'BOOLEAN', defaultValue: true, source: 'SYSTEM', sensitive: false, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'variant.maxAxes', section: 'products', value: 3, valueType: 'NUMBER', defaultValue: 3, source: 'SYSTEM', sensitive: false, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'stock.allowNegative', section: 'stock', value: false, valueType: 'BOOLEAN', defaultValue: false, source: 'SYSTEM', sensitive: true, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'seo.metaTitleTemplate', section: 'seo', value: '{product_name} | {brand_name} | Techzone', valueType: 'STRING', defaultValue: '{product_name} | {brand_name} | Techzone', source: 'SYSTEM', sensitive: false, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'workflow.validationRequired', section: 'workflow', value: true, valueType: 'BOOLEAN', defaultValue: true, source: 'SYSTEM', sensitive: true, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+      { key: 'workflow.directPublishAllowed', section: 'workflow', value: false, valueType: 'BOOLEAN', defaultValue: false, source: 'SYSTEM', sensitive: true, public: false, locked: false, overridable: true, version: 1, updatedAt: now },
+    ];
+  }
+
+  // ============================================================================
+  // Import/Export module (TECH-CATALOG-IMPORT-EXPORT)
+  // ============================================================================
+
+  createImportJob(actor: PublicStaffUser, input: { entityType: string; fileName?: string; dryRun?: boolean }): CatalogImportJob {
+    const now = new Date().toISOString();
+    const job: CatalogImportJob = {
+      id: `imp-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: actor.storeIds[0] ?? '',
+      entityType: input.entityType,
+      status: 'UPLOADED',
+      fileName: input.fileName,
+      totalRows: 0,
+      validRows: 0,
+      errorRows: 0,
+      createdRows: 0,
+      updatedRows: 0,
+      skippedRows: 0,
+      progress: 0,
+      dryRun: input.dryRun ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.catalogImportJobs.unshift(job);
+    this.save();
+    return job;
+  }
+
+  getImportJob(id: string): CatalogImportJob | undefined {
+    return this.catalogImportJobs.find((j) => j.id === id);
+  }
+
+  listImportJobs(): CatalogImportJob[] {
+    return this.catalogImportJobs.map((j) => ({ ...j }));
+  }
+
+  updateImportJob(id: string, patch: Partial<CatalogImportJob>): { ok: true; job: CatalogImportJob } | { ok: false; error: string } {
+    const job = this.catalogImportJobs.find((j) => j.id === id);
+    if (!job) return { ok: false, error: 'Job introuvable.' };
+    Object.assign(job, patch);
+    job.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, job };
+  }
+
+  createExportJob(actor: PublicStaffUser, input: { entityType: string; format: string }): CatalogExportJob {
+    const now = new Date().toISOString();
+    const job: CatalogExportJob = {
+      id: `exp-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: actor.storeIds[0] ?? '',
+      entityType: input.entityType,
+      status: 'PENDING',
+      format: input.format,
+      rowCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.catalogExportJobs.unshift(job);
+    this.save();
+    return job;
+  }
+
+  getExportJob(id: string): CatalogExportJob | undefined {
+    return this.catalogExportJobs.find((j) => j.id === id);
+  }
+
+  listExportJobs(): CatalogExportJob[] {
+    return this.catalogExportJobs.map((j) => ({ ...j }));
+  }
+
+  updateExportJob(id: string, patch: Partial<CatalogExportJob>): { ok: true; job: CatalogExportJob } | { ok: false; error: string } {
+    const job = this.catalogExportJobs.find((j) => j.id === id);
+    if (!job) return { ok: false, error: 'Job introuvable.' };
+    Object.assign(job, patch);
+    job.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, job };
+  }
+
+  // ============================================================================
+  // Sales Channels module (CDC_CANAUX_VENTE)
+  // ============================================================================
+
+  listSalesChannels(actor: PublicStaffUser): SalesChannel[] {
+    return this.salesChannels.map((c) => clone(c));
+  }
+
+  getSalesChannel(id: string): SalesChannel | undefined {
+    return this.salesChannels.find((c) => c.id === id);
+  }
+
+  createSalesChannel(
+    actor: PublicStaffUser,
+    input: { code: string; name: string; type: SalesChannel['type']; description?: string },
+  ): { ok: true; channel: SalesChannel } | { ok: false; error: string } {
+    const code = input.code.trim().toUpperCase();
+    const name = input.name.trim();
+    if (!code || !name) return { ok: false, error: 'Code et nom requis.' };
+    if (this.salesChannels.some((c) => c.code === code)) {
+      return { ok: false, error: `Le code "${code}" existe déjà.` };
+    }
+    const now = new Date().toISOString();
+    const channel: SalesChannel = {
+      id: `chan-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: actor.storeIds[0] ?? '',
+      code,
+      name,
+      type: input.type,
+      description: input.description,
+      status: 'DRAFT',
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    };
+    this.salesChannels.push(channel);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: channel.id,
+      action: 'channel.create',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Création canal ${channel.name} (${channel.code})`,
+    });
+    this.save();
+    return { ok: true, channel: clone(channel) };
+  }
+
+  updateSalesChannel(
+    actor: PublicStaffUser,
+    id: string,
+    patch: Partial<SalesChannel>,
+  ): { ok: true; channel: SalesChannel } | { ok: false; error: string } {
+    const channel = this.salesChannels.find((c) => c.id === id);
+    if (!channel) return { ok: false, error: 'Canal introuvable.' };
+    if (patch.name !== undefined) channel.name = String(patch.name).trim().slice(0, 150);
+    if (patch.description !== undefined) channel.description = patch.description;
+    if (patch.status !== undefined) channel.status = patch.status;
+    channel.version = (channel.version ?? 1) + 1;
+    channel.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: id,
+      action: 'channel.update',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Mise à jour canal ${channel.name}`,
+    });
+    this.save();
+    return { ok: true, channel: clone(channel) };
+  }
+
+  setSalesChannelStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: SalesChannel['status'],
+  ): { ok: true; channel: SalesChannel } | { ok: false; error: string } {
+    const channel = this.salesChannels.find((c) => c.id === id);
+    if (!channel) return { ok: false, error: 'Canal introuvable.' };
+    channel.status = status;
+    channel.version = (channel.version ?? 1) + 1;
+    channel.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: id,
+      action: status === 'ARCHIVED' ? 'channel.archive' : 'channel.status',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Canal ${channel.name} → ${status}`,
+    });
+    this.save();
+    return { ok: true, channel: clone(channel) };
+  }
+
+  listBoutiqueSalesChannels(actor: PublicStaffUser): BoutiqueSalesChannel[] {
+    return this.boutiqueSalesChannels.map((b) => clone(b));
+  }
+
+  attachBoutiqueChannel(
+    actor: PublicStaffUser,
+    boutiqueId: string,
+    channelId: string,
+  ): { ok: true; association: BoutiqueSalesChannel } | { ok: false; error: string } {
+    const existing = this.boutiqueSalesChannels.find((b) => b.boutiqueId === boutiqueId && b.channelId === channelId);
+    if (existing) return { ok: false, error: 'Cette boutique est déjà associée à ce canal.' };
+    const now = new Date().toISOString();
+    const association: BoutiqueSalesChannel = {
+      id: `bchan-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: actor.storeIds[0] ?? '',
+      boutiqueId,
+      channelId,
+      status: 'ACTIVE',
+      activatedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.boutiqueSalesChannels.push(association);
+    this.bumpVersion();
+    this.save();
+    return { ok: true, association: clone(association) };
+  }
+
+  detachBoutiqueChannel(
+    actor: PublicStaffUser,
+    boutiqueId: string,
+    channelId: string,
+  ): { ok: true } | { ok: false; error: string } {
+    const idx = this.boutiqueSalesChannels.findIndex((b) => b.boutiqueId === boutiqueId && b.channelId === channelId);
+    if (idx === -1) return { ok: false, error: 'Association introuvable.' };
+    this.boutiqueSalesChannels[idx].status = 'INACTIVE';
+    this.boutiqueSalesChannels[idx].deactivatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.save();
+    return { ok: true };
+  }
+
+  seedSalesChannels(): void {
+    if (this.salesChannels.length > 0) return;
+    const now = new Date().toISOString();
+    const channels: Array<{ code: string; name: string; type: SalesChannel['type'] }> = [
+      { code: 'POS', name: 'Point de vente', type: 'POS' },
+      { code: 'WEB', name: 'Site web', type: 'WEB' },
+      { code: 'MOBILE', name: 'Application mobile', type: 'MOBILE' },
+      { code: 'ASSISTED', name: 'Vente assistée', type: 'ASSISTED' },
+      { code: 'MARKETPLACE', name: 'Marketplace', type: 'MARKETPLACE' },
+      { code: 'MANUAL', name: 'Vente administrative', type: 'MANUAL' },
+      { code: 'B2B', name: 'Vente B2B', type: 'B2B' },
+    ];
+    this.salesChannels = channels.map((c, i) => ({
+      id: `chan-${i + 1}`,
+      tenantId: '',
+      code: c.code,
+      name: c.name,
+      type: c.type,
+      status: 'ACTIVE',
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    }));
+  }
+
+  // ============================================================================
+  // Exploitants module (CDC_M02)
+  // ============================================================================
+
+  listExploitants(actor: PublicStaffUser): Exploitant[] {
+    return this.exploitants.map((e) => clone(e));
+  }
+
+  getExploitant(id: string): Exploitant | undefined {
+    return this.exploitants.find((e) => e.id === id);
+  }
+
+  createExploitant(
+    actor: PublicStaffUser,
+    input: Partial<Exploitant>,
+  ): { ok: true; exploitant: Exploitant } | { ok: false; error: string } {
+    const name = input.name?.trim();
+    const code = input.code?.trim().toUpperCase();
+    if (!name || !code) return { ok: false, error: 'Nom et code requis.' };
+    if (this.exploitants.some((e) => e.code === code)) {
+      return { ok: false, error: `Le code "${code}" existe déjà.` };
+    }
+    const now = new Date().toISOString();
+    const exploitant: Exploitant = {
+      id: `expl-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: actor.storeIds[0] ?? '',
+      name,
+      code,
+      legalForm: input.legalForm ?? 'INDIVIDUAL',
+      registrationNumber: input.registrationNumber,
+      taxId: input.taxId,
+      rcsNumber: input.rcsNumber,
+      status: 'DRAFT',
+      country: input.country ?? 'MG',
+      address: input.address,
+      phone: input.phone,
+      email: input.email,
+      storeIds: input.storeIds ?? [],
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    };
+    this.exploitants.push(exploitant);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: exploitant.id,
+      action: 'exploitant.create',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Création exploitant ${exploitant.name}`,
+    });
+    this.save();
+    return { ok: true, exploitant: clone(exploitant) };
+  }
+
+  updateExploitant(
+    actor: PublicStaffUser,
+    id: string,
+    patch: Partial<Exploitant>,
+  ): { ok: true; exploitant: Exploitant } | { ok: false; error: string } {
+    const exploitant = this.exploitants.find((e) => e.id === id);
+    if (!exploitant) return { ok: false, error: 'Exploitant introuvable.' };
+    if (patch.name !== undefined) exploitant.name = String(patch.name).trim().slice(0, 150);
+    if (patch.legalForm !== undefined) exploitant.legalForm = patch.legalForm;
+    if (patch.status !== undefined) exploitant.status = patch.status;
+    if (patch.country !== undefined) exploitant.country = patch.country;
+    exploitant.version = (exploitant.version ?? 1) + 1;
+    exploitant.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: id,
+      action: 'exploitant.update',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Mise à jour exploitant ${exploitant.name}`,
+    });
+    this.save();
+    return { ok: true, exploitant: clone(exploitant) };
+  }
+
+  setExploitantStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: Exploitant['status'],
+  ): { ok: true; exploitant: Exploitant } | { ok: false; error: string } {
+    const exploitant = this.exploitants.find((e) => e.id === id);
+    if (!exploitant) return { ok: false, error: 'Exploitant introuvable.' };
+    exploitant.status = status;
+    exploitant.version = (exploitant.version ?? 1) + 1;
+    exploitant.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'category',
+      entityId: id,
+      action: 'exploitant.status',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: null,
+      summary: `Exploitant ${exploitant.name} → ${status}`,
+    });
+    this.save();
+    return { ok: true, exploitant: clone(exploitant) };
+  }
+
+  addExploitantDocument(
+    actor: PublicStaffUser,
+    exploitantId: string,
+    input: { type: ExploitantDocument['type']; fileName: string; fileUrl?: string },
+  ): { ok: true; document: ExploitantDocument } | { ok: false; error: string } {
+    const exploitant = this.exploitants.find((e) => e.id === exploitantId);
+    if (!exploitant) return { ok: false, error: 'Exploitant introuvable.' };
+    const doc: ExploitantDocument = {
+      id: `doc-${crypto.randomUUID().slice(0, 8)}`,
+      exploitantId,
+      type: input.type,
+      fileName: input.fileName,
+      fileUrl: input.fileUrl,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+    this.exploitantDocuments.push(doc);
+    this.save();
+    return { ok: true, document: clone(doc) };
+  }
+
+  listExploitantDocuments(exploitantId: string): ExploitantDocument[] {
+    return this.exploitantDocuments.filter((d) => d.exploitantId === exploitantId).map((d) => clone(d));
+  }
+
+  // M00 — Memberships / contextes
+  createMembership(
+    actor: PublicStaffUser,
+    input: {
+      userId: string;
+      organizationId: string;
+      boutiqueId?: string;
+      serviceId?: string;
+      role: string;
+      status?: Membership['status'];
+      validFrom?: string;
+      validUntil?: string;
+    },
+  ): { ok: true; membership: Membership } | { ok: false; error: string } {
+    const organization = this.exploitants.find((e) => e.id === input.organizationId);
+    if (!organization) return { ok: false, error: 'Organisation introuvable.' };
+    if (input.boutiqueId && !this.stores.some((s) => s.id === input.boutiqueId)) {
+      return { ok: false, error: 'Boutique introuvable.' };
+    }
+    const membership: Membership = {
+      id: `mem-${crypto.randomUUID().slice(0, 8)}`,
+      userId: input.userId,
+      organizationId: input.organizationId,
+      boutiqueId: input.boutiqueId,
+      serviceId: input.serviceId,
+      role: input.role,
+      status: input.status ?? 'INVITED',
+      validFrom: input.validFrom,
+      validUntil: input.validUntil,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.memberships.push(membership);
+    this.save();
+    return { ok: true, membership: clone(membership) };
+  }
+
+  listMemberships(userId: string): Membership[] {
+    return this.memberships
+      .filter((m) => m.userId === userId)
+      .map((m) => clone(m));
+  }
+
+  getMembership(id: string): Membership | undefined {
+    const m = this.memberships.find((x) => x.id === id);
+    return m ? clone(m) : undefined;
+  }
+
+  updateMembershipStatus(
+    actor: PublicStaffUser,
+    id: string,
+    status: Membership['status'],
+  ): { ok: true; membership: Membership } | { ok: false; error: string } {
+    const m = this.memberships.find((x) => x.id === id);
+    if (!m) return { ok: false, error: 'Affectation introuvable.' };
+    m.status = status;
+    m.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, membership: clone(m) };
+  }
+
+  resolveContexts(userId: string): Array<{
+    contextId: string;
+    organization: { id: string; name: string };
+    boutique?: { id: string; name: string };
+    serviceId?: string;
+    role: string;
+    available: boolean;
+    reason?: string;
+  }> {
+    return this.memberships
+      .filter((m) => m.userId === userId)
+      .map((m) => {
+        const org = this.exploitants.find((e) => e.id === m.organizationId);
+        const store = m.boutiqueId ? this.stores.find((s) => s.id === m.boutiqueId) : undefined;
+        const now = Date.now();
+        let available = m.status === 'ACTIVE';
+        let reason: string | undefined;
+        if (m.status === 'SUSPENDED' || m.status === 'REVOKED') {
+          available = false;
+          reason = m.status === 'SUSPENDED' ? 'MEMBERSHIP_SUSPENDED' : 'MEMBERSHIP_REVOKED';
+        } else if (m.validFrom && new Date(m.validFrom).getTime() > now) {
+          available = false;
+          reason = 'MEMBERSHIP_NOT_STARTED';
+        } else if (m.validUntil && new Date(m.validUntil).getTime() < now) {
+          available = false;
+          reason = 'MEMBERSHIP_EXPIRED';
+        }
+        return {
+          contextId: m.id,
+          organization: { id: m.organizationId, name: org?.name ?? 'Organisation' },
+          boutique: store ? { id: store.id, name: store.name } : undefined,
+          serviceId: m.serviceId,
+          role: m.role,
+          available,
+          reason,
+        };
+      });
+  }
+
+  // M00 — OneTimeToken (usage unique, expiration)
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  createOneTimeToken(
+    userId: string | undefined,
+    purpose: OneTimeToken['purpose'],
+    ttlSeconds: number,
+    metadata?: Record<string, unknown>,
+  ): { token: string; record: OneTimeToken } {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const record: OneTimeToken = {
+      id: `ott-${crypto.randomUUID().slice(0, 8)}`,
+      userId,
+      purpose,
+      tokenHash: this.hashToken(token),
+      expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+      metadata,
+      createdAt: new Date().toISOString(),
+    };
+    this.oneTimeTokens.push(record);
+    this.save();
+    return { token, record: clone(record) };
+  }
+
+  consumeOneTimeToken(token: string): { ok: true; record: OneTimeToken } | { ok: false; error: string } {
+    const hash = this.hashToken(token);
+    const record = this.oneTimeTokens.find((t) => t.tokenHash === hash);
+    if (!record) return { ok: false, error: 'Jeton invalide.' };
+    if (record.consumedAt) return { ok: false, error: 'Jeton déjà utilisé.' };
+    if (new Date(record.expiresAt).getTime() < Date.now()) return { ok: false, error: 'Jeton expiré.' };
+    record.consumedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, record: clone(record) };
+  }
+
+  // M00 — MFA (TOTP)
+  createMfaFactor(userId: string): { factor: MfaFactor; secret: string; otpauthUrl: string } {
+    const secret = generateTotpSecret();
+    const factor: MfaFactor = {
+      id: `mfa-${crypto.randomUUID().slice(0, 8)}`,
+      userId,
+      type: 'TOTP',
+      secretCiphertext: Buffer.from(secret).toString('base64'),
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+    this.mfaFactors = this.mfaFactors.filter((f) => f.userId !== userId);
+    this.mfaFactors.push(factor);
+    this.save();
+    const account = this.staffUsers.find((u) => u.id === userId)?.email ?? userId;
+    return { factor: clone(factor), secret, otpauthUrl: buildOtpAuthUrl(secret, account) };
+  }
+
+  private decodeMfaSecret(factor: MfaFactor): string {
+    return Buffer.from(factor.secretCiphertext, 'base64').toString('utf8');
+  }
+
+  verifyMfaFactor(userId: string, token: string): { ok: true; factor: MfaFactor } | { ok: false; error: string } {
+    const factor = this.mfaFactors.find((f) => f.userId === userId && f.status !== 'DISABLED');
+    if (!factor) return { ok: false, error: 'Aucun facteur MFA configuré.' };
+    if (!verifyTotp(this.decodeMfaSecret(factor), token)) {
+      return { ok: false, error: 'Code MFA invalide.' };
+    }
+    factor.status = 'VERIFIED';
+    factor.verifiedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, factor: clone(factor) };
+  }
+
+  getMfaFactor(userId: string): MfaFactor | undefined {
+    const f = this.mfaFactors.find((x) => x.userId === userId && x.status !== 'DISABLED');
+    return f ? clone(f) : undefined;
+  }
+
+  disableMfaFactor(userId: string): void {
+    const factor = this.mfaFactors.find((f) => f.userId === userId);
+    if (factor) {
+      factor.status = 'DISABLED';
+      factor.disabledAt = new Date().toISOString();
+      this.save();
+    }
+  }
+
+  // M00 — Acceptation d'invitation : rattache l'affectation à un compte existant
+  acceptInvitation(
+    record: OneTimeToken,
+    password: string,
+  ): { ok: true; user: PublicStaffUser } | { ok: false; error: string } {
+    const metadata = record.metadata ?? {};
+    const email = typeof metadata.email === 'string' ? metadata.email.toLowerCase() : undefined;
+    const membershipId = typeof metadata.membershipId === 'string' ? metadata.membershipId : undefined;
+    let user = record.userId ? this.staffUsers.find((u) => u.id === record.userId) : undefined;
+    if (!user && email) {
+      user = this.staffUsers.find((u) => u.email.toLowerCase() === email);
+    }
+    if (!user) {
+      return { ok: false, error: 'Compte introuvable pour cette invitation.' };
+    }
+    if (password) {
+      const strength = validatePasswordStrength(password);
+      if (!strength.ok) return { ok: false, error: strength.error };
+      user.passwordHash = hashPassword(password);
+    }
+    user.active = true;
+    if (membershipId) {
+      const membership = this.memberships.find((m) => m.id === membershipId);
+      if (membership && membership.status === 'INVITED') {
+        membership.status = 'ACTIVE';
+        membership.updatedAt = new Date().toISOString();
+      }
+    }
+    this.addAudit({
+      entityType: 'user',
+      entityId: user.id,
+      action: 'auth.invitation.accepted',
+      actorId: user.id,
+      actorName: user.name,
+      storeId: null,
+      summary: `Acceptation invitation ${user.email}`,
+    });
+    this.save();
+    return { ok: true, user: sanitizeUser(user) };
+  }
+
   createProduct(
     actor: PublicStaffUser,
     input: {
@@ -1605,26 +3053,56 @@ this.posSessions = loaded.posSessions;
     const category = this.categories.find((c) => c.id === p.categoryId);
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
     if (!category) return { ok: false, error: 'Catégorie introuvable.' };
+    if (category.status !== 'active') {
+      return { ok: false, error: 'La catégorie sélectionnée est inactive ou archivée.' };
+    }
     if (!p.name?.trim() || !p.sku?.trim() || !p.reference?.trim()) {
       return { ok: false, error: 'Nom, SKU et référence du produit obligatoires.' };
     }
 
+    // Invariants: reference / SKU / barcode must be unique across the catalog.
+    const sku = p.sku.trim();
+    const reference = p.reference.trim();
+    const barcode = p.barcode?.trim() || '';
+    const uniquenessError = this.checkProductUniqueness(undefined, { sku, reference, barcode });
+    if (uniquenessError) return { ok: false, error: uniquenessError };
+
+    // The publication state machine derives `published` from `status` (see setProductStatus).
+    const initialStatus: ProductStatus =
+      p.status === 'ready' || p.status === 'active' || p.status === 'archived' || p.status === 'draft'
+        ? p.status
+        : 'draft';
+    const wantsPublished = Boolean(p.published ?? initialStatus === 'active');
+    if (wantsPublished && initialStatus === 'draft') {
+      return { ok: false, error: 'Un brouillon incomplet ne peut pas être publié. Complétez la fiche puis passez-la à « ready ».' };
+    }
+
     const now = new Date().toISOString();
+    // Generate a non-colliding barcode when none is supplied.
+    let generatedBarcode = barcode;
+    if (!generatedBarcode) {
+      do {
+        generatedBarcode = `200999${crypto.randomInt(100000, 1000000)}`;
+      } while (this.products.some((existing) => existing.barcode === generatedBarcode));
+    }
+    // Derived state: published is true only for an active (non-draft, non-archived) product.
+    const derivedPublished = initialStatus === 'active';
+
     const product: Product = {
       id: `prod-${crypto.randomUUID().slice(0, 8)}`,
       storeId: store.id,
       categoryId: category.id,
-      reference: p.reference.trim(),
-      sku: p.sku.trim(),
-      barcode: p.barcode?.trim() || `200999${crypto.randomInt(100000, 1000000)}`,
+      reference,
+      sku,
+      barcode: generatedBarcode,
       name: p.name.trim(),
       brand: p.brand?.trim() || store.name,
       description: p.description?.trim() || '',
       type: p.type ?? 'physical',
       price: Math.max(0, Number(p.price ?? 0)),
       tvaRate: Number(p.tvaRate ?? 20),
-      status: p.status ?? 'active',
-      published: Boolean(p.published ?? true),
+      status: initialStatus,
+      published: derivedPublished,
       marketplaceVisible: Boolean(p.marketplaceVisible ?? true),
       channels: p.channels?.length ? p.channels : ['pos', 'web', 'mobile', 'marketplace'],
       images: p.images?.length ? p.images : [store.image],
@@ -1635,6 +3113,86 @@ this.posSessions = loaded.posSessions;
       salesCount: 0,
       createdAt: now,
       updatedAt: now,
+      version: 1,
+      // Carry through enriched fields when provided.
+      costPrice: p.costPrice !== undefined ? Math.max(0, Number(p.costPrice)) : undefined,
+      wholesalePrice: p.wholesalePrice !== undefined ? Math.max(0, Number(p.wholesalePrice)) : undefined,
+      minPrice: p.minPrice !== undefined ? Math.max(0, Number(p.minPrice)) : undefined,
+      slug: p.slug?.trim() || undefined,
+      seoTitle: p.seoTitle?.trim() || undefined,
+      seoDescription: p.seoDescription?.trim() || undefined,
+      warrantyMonths: p.warrantyMonths !== undefined ? Math.max(0, Math.round(Number(p.warrantyMonths))) : undefined,
+      warrantyProvider: p.warrantyProvider?.trim() || undefined,
+      marketplaceOwner: p.marketplaceOwner ?? undefined,
+      marketplaceCommissionRate:
+        p.marketplaceCommissionRate !== undefined ? Math.max(0, Number(p.marketplaceCommissionRate)) : undefined,
+      requiresSerialOrLot: Boolean(p.requiresSerialOrLot ?? (p.type === 'variant')),
+      // Enriched fields from CDC-PRODUCT wizard.
+      shortDescription: p.shortDescription?.trim() || undefined,
+      descriptionFR: p.descriptionFR?.trim() || undefined,
+      descriptionMG: p.descriptionMG?.trim() || undefined,
+      condition: p.condition ?? 'NEW',
+      isActive: p.isActive ?? true,
+      manageStock: p.manageStock ?? true,
+      alertThreshold: p.alertThreshold !== undefined ? Math.max(0, Number(p.alertThreshold)) : undefined,
+      promoPrice: p.promoPrice !== undefined ? Math.max(0, Number(p.promoPrice)) : undefined,
+      promoStartAt: p.promoStartAt || undefined,
+      promoEndAt: p.promoEndAt || undefined,
+      marginRate: p.marginRate !== undefined ? Number(p.marginRate) : undefined,
+      commercialTitle: p.commercialTitle?.trim() || undefined,
+      metaKeywords: p.metaKeywords?.length ? p.metaKeywords : undefined,
+      warrantyConditions: p.warrantyConditions?.trim() || undefined,
+      marketplaceSellerId: p.marketplaceSellerId || undefined,
+      moderationStatus: p.moderationStatus || undefined,
+      variantAxes: p.variantAxes?.length ? p.variantAxes : undefined,
+      rentalDays: p.rentalDays !== undefined ? Math.max(0, Number(p.rentalDays)) : undefined,
+      rentalUnit: p.rentalUnit || undefined,
+      rentalTariff: p.rentalTariff !== undefined ? Math.max(0, Number(p.rentalTariff)) : undefined,
+      rentalCaution: p.rentalCaution !== undefined ? Math.max(0, Number(p.rentalCaution)) : undefined,
+      rentalMinDuration: p.rentalMinDuration !== undefined ? Math.max(0, Number(p.rentalMinDuration)) : undefined,
+      rentalMaxDuration: p.rentalMaxDuration !== undefined ? Math.max(0, Number(p.rentalMaxDuration)) : undefined,
+      bundleItems: p.bundleItems?.length ? p.bundleItems : undefined,
+      bundlePrice: p.bundlePrice !== undefined ? Math.max(0, Number(p.bundlePrice)) : undefined,
+      serviceDuration: p.serviceDuration !== undefined ? Math.max(0, Number(p.serviceDuration)) : undefined,
+      serviceMode: p.serviceMode || undefined,
+      serviceLocation: p.serviceLocation || undefined,
+      serviceRequiresAppointment: p.serviceRequiresAppointment ?? undefined,
+      serviceCapacity: p.serviceCapacity !== undefined ? Math.max(0, Number(p.serviceCapacity)) : undefined,
+      subscriptionPeriod: p.subscriptionPeriod || undefined,
+      subscriptionPrice: p.subscriptionPrice !== undefined ? Math.max(0, Number(p.subscriptionPrice)) : undefined,
+      subscriptionDuration: p.subscriptionDuration !== undefined ? Math.max(0, Number(p.subscriptionDuration)) : undefined,
+      subscriptionAutoRenew: p.subscriptionAutoRenew ?? undefined,
+      subscriptionSuspendAllowed: p.subscriptionSuspendAllowed ?? undefined,
+      subscriptionCancelAllowed: p.subscriptionCancelAllowed ?? undefined,
+      digitalDeliveryMode: p.digitalDeliveryMode || undefined,
+      digitalLicenseKey: p.digitalLicenseKey || undefined,
+      digitalMaxDownloads: p.digitalMaxDownloads !== undefined ? Math.max(0, Number(p.digitalMaxDownloads)) : undefined,
+      digitalActivationMode: p.digitalActivationMode || undefined,
+      onDemandDelay: p.onDemandDelay !== undefined ? Math.max(0, Number(p.onDemandDelay)) : undefined,
+      onDemandDepositRequired: p.onDemandDepositRequired ?? undefined,
+      onDemandDepositAmount: p.onDemandDepositAmount !== undefined ? Math.max(0, Number(p.onDemandDepositAmount)) : undefined,
+      weight: p.weight !== undefined ? Math.max(0, Number(p.weight)) : undefined,
+      length: p.length !== undefined ? Math.max(0, Number(p.length)) : undefined,
+      width: p.width !== undefined ? Math.max(0, Number(p.width)) : undefined,
+      height: p.height !== undefined ? Math.max(0, Number(p.height)) : undefined,
+      packageWeight: p.packageWeight !== undefined ? Math.max(0, Number(p.packageWeight)) : undefined,
+      packageLength: p.packageLength !== undefined ? Math.max(0, Number(p.packageLength)) : undefined,
+      packageWidth: p.packageWidth !== undefined ? Math.max(0, Number(p.packageWidth)) : undefined,
+      packageHeight: p.packageHeight !== undefined ? Math.max(0, Number(p.packageHeight)) : undefined,
+      fragile: p.fragile ?? undefined,
+      stackable: p.stackable ?? undefined,
+      deliveryEnabled: p.deliveryEnabled ?? undefined,
+      pickupEnabled: p.pickupEnabled ?? undefined,
+      saleAllowed: p.saleAllowed ?? undefined,
+      reservationAllowed: p.reservationAllowed ?? undefined,
+      creditSaleAllowed: p.creditSaleAllowed ?? undefined,
+      posDiscountAllowed: p.posDiscountAllowed ?? undefined,
+      wholesaleAllowed: p.wholesaleAllowed ?? undefined,
+      manufacturer: p.manufacturer || undefined,
+      model: p.model || undefined,
+      range: p.range || undefined,
+      traceabilityMode: p.traceabilityMode || undefined,
+      stockUnit: p.stockUnit || undefined,
     };
 
     const allowSizes = categorySupportsSizes(category.id, this.categories);
@@ -1651,12 +3209,20 @@ this.posSessions = loaded.posSessions;
           error: 'Les tailles ne sont autorisées que pour les catégories Vêtements et Chaussures.',
         };
       }
+      const variantSku = rv.sku?.trim() || `${product.sku}-V${i + 1}`;
+      const variantBarcode = rv.barcode?.trim() || `${product.barcode}${i + 1}`;
+      const variantUniqueness = this.checkVariantUniqueness(undefined, {
+        sku: variantSku,
+        barcode: variantBarcode,
+      });
+      if (variantUniqueness) return { ok: false, error: variantUniqueness };
+
       const variant: ProductVariant = {
         id: `var-${crypto.randomUUID().slice(0, 8)}`,
         productId: product.id,
         storeId: store.id,
-        sku: rv.sku?.trim() || `${product.sku}-V${i + 1}`,
-        barcode: rv.barcode?.trim() || `${product.barcode}${i + 1}`,
+        sku: variantSku,
+        barcode: variantBarcode,
         name: rv.name?.trim() || (rv.size ? `${rv.color ?? 'Standard'} · Taille ${rv.size}` : rv.color ?? 'Standard'),
         color: rv.color?.trim() || 'Standard',
         ...(allowSizes && rv.size ? { size: rv.size } : {}),
@@ -1666,7 +3232,7 @@ this.posSessions = loaded.posSessions;
       };
       createdVariants.push(variant);
 
-      if (product.type === 'physical') {
+      if (product.type === 'physical' || product.type === 'variant' || product.type === 'bundle') {
         this.stock.push({
           id: `stk-${crypto.randomUUID().slice(0, 8)}`,
           productId: product.id,
@@ -1696,6 +3262,349 @@ this.posSessions = loaded.posSessions;
     this.save();
 
     return { ok: true, product: clone(product), variants: clone(createdVariants) };
+  }
+
+  /** Returns an error message if the reference/SKU/barcode collide with another product, else null. */
+  private checkProductUniqueness(
+    excludeProductId: string | undefined,
+    identifiers: { sku: string; reference: string; barcode: string },
+  ): string | null {
+    const sku = identifiers.sku.trim().toLowerCase();
+    const reference = identifiers.reference.trim().toLowerCase();
+    const barcode = identifiers.barcode.trim();
+    for (const p of this.products) {
+      if (p.id === excludeProductId) continue;
+      if (sku && p.sku.trim().toLowerCase() === sku) return `SKU déjà utilisé : ${identifiers.sku}`;
+      if (reference && p.reference.trim().toLowerCase() === reference) return `Référence déjà utilisée : ${identifiers.reference}`;
+      if (barcode && p.barcode === barcode) return `Code-barres déjà utilisé : ${identifiers.barcode}`;
+    }
+    return null;
+  }
+
+  /** Returns an error message if a variant's SKU/barcode collide with another variant, else null. */
+  private checkVariantUniqueness(
+    excludeVariantId: string | undefined,
+    identifiers: { sku: string; barcode: string },
+  ): string | null {
+    const sku = identifiers.sku.trim().toLowerCase();
+    const barcode = identifiers.barcode.trim();
+    for (const v of this.variants) {
+      if (v.id === excludeVariantId) continue;
+      if (sku && v.sku.trim().toLowerCase() === sku) return `SKU de variante déjà utilisé : ${identifiers.sku}`;
+      if (barcode && v.barcode === barcode) return `Code-barres de variante déjà utilisé : ${identifiers.barcode}`;
+    }
+    return null;
+  }
+
+  /**
+   * DRAFT → READY → PUBLISHED (active) → ARCHIVED state machine.
+   * `published` is derived: only `active` implies published=true.
+   * Completeness gate: READY requires description and at least one channel;
+   * PUBLISHED additionally requires a price > 0.
+   */
+  setProductStatus(
+    actor: PublicStaffUser,
+    productId: string,
+    nextStatus: ProductStatus,
+    reason?: string,
+  ): { ok: true; product: Product } | { ok: false; error: string } {
+    const product = this.products.find((p) => p.id === productId);
+    if (!product) return { ok: false, error: 'Produit introuvable.' };
+    if (!canAccessStore(actor, product.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+
+    const allowed: Record<ProductStatus, ProductStatus[]> = {
+      draft: ['ready', 'archived', 'pending_approval'],
+      ready: ['active', 'draft', 'archived', 'pending_approval'],
+      active: ['archived', 'ready', 'inactive', 'suspended'],
+      inactive: ['active', 'archived', 'ready'],
+      pending_approval: ['published', 'ready', 'archived', 'suspended'],
+      published: ['active', 'suspended', 'archived', 'ready'],
+      suspended: ['active', 'archived', 'ready'],
+      archived: ['draft', 'ready', 'active'],
+    };
+    if (!allowed[product.status].includes(nextStatus)) {
+      return { ok: false, error: `Transition interdite : ${product.status} → ${nextStatus}.` };
+    }
+
+    if (nextStatus === 'ready' || nextStatus === 'active') {
+      if (!product.description || !product.description.trim()) {
+        return { ok: false, error: 'La fiche doit avoir une description avant d’être prête/publiée.' };
+      }
+      if (!product.channels.length) {
+        return { ok: false, error: 'Au moins un canal de vente doit être sélectionné.' };
+      }
+    }
+    if (nextStatus === 'active') {
+      if (!Number.isFinite(product.price) || product.price <= 0) {
+        return { ok: false, error: 'Le prix doit être supérieur à zéro pour publier.' };
+      }
+    }
+
+    const previousStatus = product.status;
+    product.status = nextStatus;
+    product.published = nextStatus === 'active';
+    product.version = (product.version ?? 1) + 1;
+    product.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'product',
+      entityId: product.id,
+      action: `status.${previousStatus}.${nextStatus}`,
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `Produit ${product.name} : ${previousStatus} → ${nextStatus}${reason ? ` — ${reason}` : ''}`,
+    });
+    this.save();
+    return { ok: true, product: clone(product) };
+  }
+
+  // --- Enriched catalog engine: media, suppliers, locations, lots, price history, publications ---
+
+  listProductMedia(actor: PublicStaffUser, productId: string): ProductMedia[] {
+    const product = this.products.find((p) => p.id === productId);
+    if (!product || !canAccessStore(actor, product.storeId)) return [];
+    return this.productMedia.filter((m) => m.productId === productId).map((m) => clone(m));
+  }
+
+  addProductMedia(
+    actor: PublicStaffUser,
+    input: {
+      productId: string;
+      variantId?: string;
+      kind: 'image' | 'document' | 'video';
+      url: string;
+      fileName?: string;
+      mimeType?: string;
+      sizeBytes?: number;
+      alt?: string;
+      isPrimary?: boolean;
+    },
+  ): { ok: true; media: ProductMedia } | { ok: false; error: string } {
+    const product = this.products.find((p) => p.id === input.productId);
+    if (!product) return { ok: false, error: 'Produit introuvable.' };
+    if (!canAccessStore(actor, product.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    if (!input.url?.trim()) return { ok: false, error: 'URL du média obligatoire.' };
+
+    const order = this.productMedia.filter((m) => m.productId === product.id).length;
+    const media: ProductMedia = {
+      id: `med-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      variantId: input.variantId?.trim() || undefined,
+      storeId: product.storeId,
+      kind: input.kind,
+      url: input.url.trim().slice(0, 500),
+      fileName: input.fileName?.trim().slice(0, 200) || undefined,
+      mimeType: input.mimeType?.trim().slice(0, 100) || undefined,
+      sizeBytes: input.sizeBytes !== undefined ? Math.max(0, Math.round(Number(input.sizeBytes))) : undefined,
+      alt: input.alt?.trim().slice(0, 200) || undefined,
+      order,
+      isPrimary: Boolean(input.isPrimary ?? order === 0),
+      createdAt: new Date().toISOString(),
+    };
+    this.productMedia.push(media);
+    this.addAudit({
+      entityType: 'product',
+      entityId: product.id,
+      action: 'media.add',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `Ajout média (${media.kind}) au produit ${product.name}`,
+    });
+    this.save();
+    return { ok: true, media: clone(media) };
+  }
+
+  upsertSupplierProduct(
+    actor: PublicStaffUser,
+    input: {
+      id?: string;
+      productId: string;
+      supplierName: string;
+      supplierReference?: string;
+      leadTimeDays?: number;
+      minOrderQuantity?: number;
+      purchasePrice?: number;
+      isPrimary?: boolean;
+    },
+  ): { ok: true; supplier: SupplierProduct } | { ok: false; error: string } {
+    const product = this.products.find((p) => p.id === input.productId);
+    if (!product) return { ok: false, error: 'Produit introuvable.' };
+    if (!canAccessStore(actor, product.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    if (!input.supplierName?.trim()) return { ok: false, error: 'Nom du fournisseur obligatoire.' };
+    const now = new Date().toISOString();
+
+    if (input.id) {
+      const existing = this.supplierProducts.find((s) => s.id === input.id);
+      if (!existing) return { ok: false, error: 'Fournisseur produit introuvable.' };
+      existing.supplierName = input.supplierName.trim().slice(0, 160);
+      existing.supplierReference = input.supplierReference?.trim().slice(0, 80) || undefined;
+      existing.leadTimeDays = input.leadTimeDays !== undefined ? Math.max(0, Math.round(Number(input.leadTimeDays))) : undefined;
+      existing.minOrderQuantity = input.minOrderQuantity !== undefined ? Math.max(0, Math.round(Number(input.minOrderQuantity))) : undefined;
+      existing.purchasePrice = input.purchasePrice !== undefined ? Math.max(0, Number(input.purchasePrice)) : undefined;
+      existing.isPrimary = Boolean(input.isPrimary);
+      existing.updatedAt = now;
+      this.save();
+      return { ok: true, supplier: clone(existing) };
+    }
+
+    const supplier: SupplierProduct = {
+      id: `spl-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      storeId: product.storeId,
+      supplierName: input.supplierName.trim().slice(0, 160),
+      supplierReference: input.supplierReference?.trim().slice(0, 80) || undefined,
+      leadTimeDays: input.leadTimeDays !== undefined ? Math.max(0, Math.round(Number(input.leadTimeDays))) : undefined,
+      minOrderQuantity: input.minOrderQuantity !== undefined ? Math.max(0, Math.round(Number(input.minOrderQuantity))) : undefined,
+      purchasePrice: input.purchasePrice !== undefined ? Math.max(0, Number(input.purchasePrice)) : undefined,
+      isPrimary: Boolean(input.isPrimary),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.supplierProducts.push(supplier);
+    this.save();
+    return { ok: true, supplier: clone(supplier) };
+  }
+
+  addInventoryLocation(
+    actor: PublicStaffUser,
+    input: { storeId: string; name: string; code: string; kind: InventoryLocation['kind']; parentId?: string },
+  ): { ok: true; location: InventoryLocation } | { ok: false; error: string } {
+    if (!canAccessStore(actor, input.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    if (!input.name?.trim() || !input.code?.trim()) return { ok: false, error: 'Nom et code d’emplacement obligatoires.' };
+    if (this.inventoryLocations.some((l) => l.storeId === input.storeId && l.code.toLowerCase() === input.code.trim().toLowerCase())) {
+      return { ok: false, error: 'Code d’emplacement déjà utilisé dans cette boutique.' };
+    }
+    const location: InventoryLocation = {
+      id: `loc-${crypto.randomUUID().slice(0, 8)}`,
+      storeId: input.storeId,
+      name: input.name.trim().slice(0, 120),
+      code: input.code.trim().slice(0, 40),
+      kind: input.kind,
+      parentId: input.parentId?.trim() || undefined,
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    this.inventoryLocations.push(location);
+    this.save();
+    return { ok: true, location: clone(location) };
+  }
+
+  addStockLot(
+    actor: PublicStaffUser,
+    input: { productId: string; variantId: string; kind: StockLot['kind']; code: string; lotNumber?: string; expiresAt?: string },
+  ): { ok: true; lot: StockLot } | { ok: false; error: string } {
+    const variant = this.variants.find((v) => v.id === input.variantId);
+    if (!variant) return { ok: false, error: 'Variante introuvable.' };
+    const product = this.products.find((p) => p.id === variant.productId);
+    if (!product || !canAccessStore(actor, product.storeId)) return { ok: false, error: 'Produit non autorisé.' };
+    if (!input.code?.trim()) return { ok: false, error: 'Code de série/lot obligatoire.' };
+    if (this.stockLots.some((l) => l.code.toLowerCase() === input.code.trim().toLowerCase())) {
+      return { ok: false, error: 'Ce code de série/lot existe déjà.' };
+    }
+    const lot: StockLot = {
+      id: `lot-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      variantId: variant.id,
+      storeId: product.storeId,
+      kind: input.kind,
+      code: input.code.trim().slice(0, 80),
+      lotNumber: input.lotNumber?.trim().slice(0, 80) || undefined,
+      expiresAt: input.expiresAt?.trim() || undefined,
+      status: 'available',
+      createdAt: new Date().toISOString(),
+    };
+    this.stockLots.push(lot);
+    this.save();
+    return { ok: true, lot: clone(lot) };
+  }
+
+  /** Updates a price field and records a before/after history entry (P1 prix/fiscalité). */
+  updateProductPrice(
+    actor: PublicStaffUser,
+    productId: string,
+    field: ProductPriceHistory['field'],
+    newValue: number,
+    reason?: string,
+  ): { ok: true; product: Product } | { ok: false; error: string } {
+    const product = this.products.find((p) => p.id === productId);
+    if (!product) return { ok: false, error: 'Produit introuvable.' };
+    if (!canAccessStore(actor, product.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    const value = Number(newValue);
+    if (!Number.isFinite(value) || value < 0) return { ok: false, error: 'Valeur de prix invalide.' };
+
+    const fieldKey: keyof Product =
+      field === 'price' ? 'price' : field === 'promoPrice' ? 'promoPrice' : field === 'costPrice' ? 'costPrice' : field === 'wholesalePrice' ? 'wholesalePrice' : 'tvaRate';
+    const oldValue = Number((product[fieldKey] as number | undefined) ?? 0);
+
+    const history: ProductPriceHistory = {
+      id: `ph-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      field,
+      oldValue,
+      newValue: value,
+      reason: reason?.trim().slice(0, 200) || undefined,
+      actorId: actor.id,
+      actorName: actor.name,
+      createdAt: new Date().toISOString(),
+    };
+    this.priceHistory.unshift(history);
+    if (this.priceHistory.length > 500) this.priceHistory.length = 500;
+
+    (product as unknown as Record<string, unknown>)[fieldKey] = value;
+    product.updatedAt = new Date().toISOString();
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'product',
+      entityId: product.id,
+      action: `price.${field}`,
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `Prix ${field} ${oldValue} → ${value} pour ${product.name}${reason ? ` — ${reason}` : ''}`,
+    });
+    this.save();
+    return { ok: true, product: clone(product) };
+  }
+
+  listPriceHistory(actor: PublicStaffUser, productId: string): ProductPriceHistory[] {
+    const product = this.products.find((p) => p.id === productId);
+    if (!product || !canAccessStore(actor, product.storeId)) return [];
+    return this.priceHistory.filter((h) => h.productId === productId).map((h) => clone(h));
+  }
+
+  upsertPublication(
+    actor: PublicStaffUser,
+    input: { productId: string; channel: ChannelType; storeId: string; published: boolean; visibility?: ProductPublication['visibility'] },
+  ): { ok: true; publication: ProductPublication } | { ok: false; error: string } {
+    const product = this.products.find((p) => p.id === input.productId);
+    if (!product) return { ok: false, error: 'Produit introuvable.' };
+    if (!canAccessStore(actor, input.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    const now = new Date().toISOString();
+
+    const existing = this.publications.find((pub) => pub.productId === product.id && pub.channel === input.channel && pub.storeId === input.storeId);
+    if (existing) {
+      existing.published = Boolean(input.published);
+      existing.visibility = input.visibility ?? existing.visibility ?? 'public';
+      existing.updatedAt = now;
+      if (existing.published) existing.publishedAt = now;
+      this.save();
+      return { ok: true, publication: clone(existing) };
+    }
+    const publication: ProductPublication = {
+      id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      channel: input.channel,
+      storeId: input.storeId,
+      published: Boolean(input.published),
+      visibility: input.visibility ?? 'public',
+      publishedAt: input.published ? now : undefined,
+      updatedAt: now,
+    };
+    this.publications.push(publication);
+    this.save();
+    return { ok: true, publication: clone(publication) };
   }
 
   duplicateProduct(
@@ -1738,7 +3647,7 @@ this.posSessions = loaded.posSessions;
       note: string;
       targetStoreId?: string;
     },
-  ): { ok: true; movement: StockMovement; stock: StockRecord } | { ok: false; error: string } {
+  ): { ok: true; movement: StockMovement; stock: StockRecord; transferMovements?: StockMovement[] } | { ok: false; error: string } {
     const variant = this.variants.find((v) => v.id === input.variantId);
     if (!variant) return { ok: false, error: 'Variante introuvable.' };
     const product = this.products.find((p) => p.id === variant.productId);
@@ -1757,9 +3666,32 @@ this.posSessions = loaded.posSessions;
       return { ok: false, error: 'La quantité doit être un entier strictement positif.' };
     }
 
+    // Transfer requires an explicit, different, authorized target store and creates
+    // two linked movements (source out + destination in) — never a silent one-sided removal.
+    if (input.type === 'transfer') {
+      const targetStoreId = String(input.targetStoreId ?? '').trim();
+      if (!targetStoreId) {
+        return { ok: false, error: 'Le transfert nécessite une boutique de destination.' };
+      }
+      if (targetStoreId === product.storeId) {
+        return { ok: false, error: 'La boutique de destination doit être différente de la source.' };
+      }
+      if (!canAccessStore(actor, targetStoreId)) {
+        return { ok: false, error: 'Boutique de destination non autorisée.' };
+      }
+      if (!this.stores.some((s) => s.id === targetStoreId)) {
+        return { ok: false, error: 'Boutique de destination introuvable.' };
+      }
+      if (stk.available < qty) {
+        return { ok: false, error: `Stock insuffisant pour le transfert (${stk.available} disponible).` };
+      }
+
+      return this.recordTransfer(actor, product, variant, stk, qty, input.reference, input.note, targetStoreId);
+    }
+
     if (input.type === 'in') {
       stk.available += qty;
-    } else if (input.type === 'out' || input.type === 'transfer') {
+    } else if (input.type === 'out') {
       if (stk.available < qty) {
         return { ok: false, error: `Stock insuffisant (${stk.available} disponible).` };
       }
@@ -1796,6 +3728,97 @@ this.posSessions = loaded.posSessions;
     this.save();
 
     return { ok: true, movement: clone(movement), stock: clone(stk) };
+  }
+
+  /**
+   * Records an atomic transfer: decrements the source store and increments (or
+   * lazily creates) the destination store stock, producing two linked movements
+   * sharing a transferGroupId so the full source → destination path is auditable.
+   */
+  private recordTransfer(
+    actor: PublicStaffUser,
+    product: Product,
+    variant: ProductVariant,
+    sourceStock: StockRecord,
+    qty: number,
+    reference: string,
+    note: string,
+    targetStoreId: string,
+  ): { ok: true; movement: StockMovement; stock: StockRecord; transferMovements: StockMovement[] } {
+    const now = new Date().toISOString();
+    const groupId = `xfer-${crypto.randomUUID().slice(0, 8)}`;
+    const trimmedRef = reference.trim() || `MVT-${Date.now()}`;
+
+    // Debit the source.
+    sourceStock.available -= qty;
+    const outMovement: StockMovement = {
+      id: `mov-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      variantId: variant.id,
+      storeId: product.storeId,
+      type: 'transfer',
+      quantity: qty,
+      reference: trimmedRef,
+      note: note.trim(),
+      userId: actor.id,
+      userName: actor.name,
+      createdAt: now,
+      transferFromStoreId: product.storeId,
+      transferGroupId: groupId,
+    };
+
+    // Credit the destination (create the stock record if the variant has none there yet).
+    let targetStock = this.stock.find((s) => s.variantId === variant.id && s.storeId === targetStoreId);
+    if (!targetStock) {
+      targetStock = {
+        id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+        productId: product.id,
+        variantId: variant.id,
+        storeId: targetStoreId,
+        available: 0,
+        reserved: 0,
+        incoming: 0,
+        blocked: 0,
+        alertThreshold: 5,
+      };
+      this.stock.push(targetStock);
+    }
+    targetStock.available += qty;
+    const inMovement: StockMovement = {
+      id: `mov-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      variantId: variant.id,
+      storeId: targetStoreId,
+      type: 'transfer',
+      quantity: qty,
+      reference: trimmedRef,
+      note: note.trim(),
+      userId: actor.id,
+      userName: actor.name,
+      createdAt: now,
+      transferFromStoreId: product.storeId,
+      transferGroupId: groupId,
+    };
+
+    this.stockMovements.unshift(inMovement, outMovement);
+    this.bumpVersion();
+    this.addAudit({
+      entityType: 'stock',
+      entityId: sourceStock.id,
+      action: 'movement.transfer',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: product.storeId,
+      summary: `Transfert ${qty} × ${product.name} (${variant.name}) : ${product.storeId} → ${targetStoreId}`,
+    });
+    this.save();
+
+    return {
+      ok: true,
+      movement: clone(outMovement),
+      stock: clone(targetStock),
+      transferMovements: [clone(outMovement), clone(inMovement)],
+    };
   }
 
   createOrder(input: {
@@ -2504,9 +4527,1451 @@ this.posSessions = loaded.posSessions;
     return { ok: true, destination: clone(existing) };
   }
 
+  // --- Private staff messaging (superadmin ↔ store admins, 1:1, persisted) ---
+
+  /** Returns the staff user directory the actor may message. */
+  listMessagingContacts(actor: PublicStaffUser): PublicStaffUser[] {
+    if (actor.role === 'SUPERADMIN') {
+      // Superadmin can message any active store staff (ADMIN/MANAGER/CASHIER), not other superadmins.
+      return this.staffUsers
+        .filter((u) => u.active && u.id !== actor.id && u.role !== 'SUPERADMIN')
+        .map((u) => sanitizeUser(u));
+    }
+    // Store staff can message the superadmin(s) and their own store peers.
+    return this.staffUsers
+      .filter((u) => {
+        if (!u.active || u.id === actor.id) return false;
+        if (u.role === 'SUPERADMIN') return true;
+        return u.storeIds.some((sid) => actor.storeIds.includes(sid));
+      })
+      .map((u) => sanitizeUser(u));
+  }
+
+  /** Conversation thread between the actor and the other participant (chronological). */
+  getStaffConversation(actor: PublicStaffUser, otherUserId: string): StaffMessage[] {
+    const other = this.staffUsers.find((u) => u.id === otherUserId);
+    if (!other) return [];
+    // Access control: superadmin ↔ anyone, otherwise must share a store.
+    if (actor.role !== 'SUPERADMIN' && other.role !== 'SUPERADMIN') {
+      if (!other.storeIds.some((sid) => actor.storeIds.includes(sid))) return [];
+    }
+    return this.staffMessages
+      .filter(
+        (m) =>
+          (m.senderId === actor.id && m.recipientId === otherUserId) ||
+          (m.recipientId === actor.id && m.senderId === otherUserId),
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((m) => clone(m));
+  }
+
+  sendStaffMessage(
+    actor: PublicStaffUser,
+    input: {
+      recipientId: string;
+      body: string;
+      clientMessageId?: string;
+      attachment?: StaffAttachment;
+    },
+  ): { ok: true; message: StaffMessage } | { ok: false; error: string } {
+    const body = String(input.body ?? '').trim().slice(0, 2000);
+    const attachment = input.attachment;
+    if (!body && !attachment) return { ok: false, error: 'Message vide.' };
+    const recipient = this.staffUsers.find((u) => u.id === input.recipientId && u.active);
+    if (!recipient) return { ok: false, error: 'Destinataire introuvable.' };
+    if (recipient.id === actor.id) return { ok: false, error: 'Destinataire invalide.' };
+    // Access control mirrors getStaffConversation.
+    if (actor.role !== 'SUPERADMIN' && recipient.role !== 'SUPERADMIN') {
+      if (!recipient.storeIds.some((sid) => actor.storeIds.includes(sid))) {
+        return { ok: false, error: 'Destinataire non autorisé.' };
+      }
+    }
+    // Idempotency on clientMessageId.
+    if (input.clientMessageId) {
+      const existing = this.staffMessages.find(
+        (m) => m.senderId === actor.id && m.clientMessageId === input.clientMessageId,
+      );
+      if (existing) return { ok: true, message: clone(existing) };
+    }
+    const message: StaffMessage = {
+      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      senderId: actor.id,
+      senderName: actor.name,
+      senderRole: actor.role,
+      recipientId: recipient.id,
+      recipientName: recipient.name,
+      recipientRole: recipient.role,
+      body,
+      createdAt: new Date().toISOString(),
+      readAt: null,
+      attachment: attachment
+        ? {
+            id: String(attachment.id),
+            name: String(attachment.name).slice(0, 200),
+            type: String(attachment.type).slice(0, 120),
+            size: Number(attachment.size) || 0,
+            url: String(attachment.url),
+          }
+        : undefined,
+      clientMessageId: input.clientMessageId?.slice(0, 80) || undefined,
+    };
+    this.staffMessages.push(message);
+    if (this.staffMessages.length > 2000) this.staffMessages.splice(0, this.staffMessages.length - 2000);
+    this.save();
+    return { ok: true, message: clone(message) };
+  }
+
+  markStaffConversationRead(actor: PublicStaffUser, otherUserId: string): number {
+    let count = 0;
+    const now = new Date().toISOString();
+    for (const m of this.staffMessages) {
+      if (m.recipientId === actor.id && m.senderId === otherUserId && !m.readAt) {
+        m.readAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
+  }
+
+  /** Returns the latest message timestamp the actor is aware of, for polling. */
+  getStaffMessagesSnapshot(actor: PublicStaffUser): { messages: StaffMessage[]; latestAt: string | null } {
+    const visible = this.staffMessages.filter(
+      (m) => m.senderId === actor.id || m.recipientId === actor.id,
+    );
+    let latestAt: string | null = null;
+    for (const m of visible) {
+      if (!latestAt || m.createdAt > latestAt) latestAt = m.createdAt;
+    }
+    return { messages: visible.map((m) => clone(m)), latestAt };
+  }
+
+  // --- Push subscriptions (Web Push for new message notifications) ---
+
+  /** Returns the push subscriptions held by the actor. */
+  listPushSubscriptions(actor: PublicStaffUser): PushSubscription[] {
+    return this.pushSubscriptions
+      .filter((s) => s.staffUserId === actor.id)
+      .map((s) => clone(s));
+  }
+
+  /** Subscribes the actor to push notifications (upsert by endpoint). */
+  subscribePush(
+    actor: PublicStaffUser,
+    input: { endpoint: string; p256dh: string; auth: string },
+  ): { ok: true; subscription: PushSubscription } | { ok: false; error: string } {
+    const endpoint = String(input.endpoint ?? '').trim();
+    const p256dh = String(input.p256dh ?? '').trim();
+    const auth = String(input.auth ?? '').trim();
+    if (!endpoint || !p256dh || !auth) {
+      return { ok: false, error: 'Abonnement push incomplet.' };
+    }
+    const now = new Date().toISOString();
+    const existing = this.pushSubscriptions.find(
+      (s) => s.staffUserId === actor.id && s.endpoint === endpoint,
+    );
+    if (existing) {
+      existing.p256dh = p256dh;
+      existing.auth = auth;
+      this.save();
+      return { ok: true, subscription: clone(existing) };
+    }
+    const subscription: PushSubscription = {
+      id: `push-${crypto.randomUUID().slice(0, 8)}`,
+      staffUserId: actor.id,
+      endpoint,
+      p256dh,
+      auth,
+      createdAt: now,
+    };
+    this.pushSubscriptions.push(subscription);
+    if (this.pushSubscriptions.length > 500) this.pushSubscriptions.splice(0, this.pushSubscriptions.length - 500);
+    this.save();
+    return { ok: true, subscription: clone(subscription) };
+  }
+
+  /** Removes a push subscription of the actor by endpoint. */
+  unsubscribePush(actor: PublicStaffUser, endpoint: string): { ok: true } | { ok: false; error: string } {
+    const idx = this.pushSubscriptions.findIndex(
+      (s) => s.staffUserId === actor.id && s.endpoint === endpoint,
+    );
+    if (idx === -1) return { ok: false, error: 'Abonnement introuvable.' };
+    this.pushSubscriptions.splice(idx, 1);
+    this.save();
+    return { ok: true };
+  }
+
+  /** Removes any push subscription matching the endpoint (used to clean expired pushes). */
+  removePushSubscriptionByEndpoint(endpoint: string): void {
+    const idx = this.pushSubscriptions.findIndex((s) => s.endpoint === endpoint);
+    if (idx !== -1) {
+      this.pushSubscriptions.splice(idx, 1);
+      this.save();
+    }
+  }
+
+  /** Internal: all push subscriptions for a staff user id (used to dispatch pushes). */
+  getPushSubscriptionsForUser(staffUserId: string): PushSubscription[] {
+    return this.pushSubscriptions
+      .filter((s) => s.staffUserId === staffUserId)
+      .map((s) => clone(s));
+  }
+
+  // =========================================================================
+  // MESSENGER (ADMIN↔SUPERADMIN, ADMIN↔employés, ADMIN↔clients)
+  // =========================================================================
+
+  private messengerParticipant(type: MessengerParticipant['type'], id: string): MessengerParticipant | null {
+    if (type === 'staff') {
+      const u = this.staffUsers.find((x) => x.id === id);
+      return u ? { type: 'staff', id: u.id, name: u.name, role: u.role } : null;
+    }
+    const c = this.clientAccounts.find((x) => x.id === id);
+    return c ? { type: 'client', id: c.id, name: c.name } : null;
+  }
+
+  private isMessengerParticipant(conv: MessengerConversation, type: MessengerParticipant['type'], id: string): boolean {
+    return conv.participants.some((p) => p.type === type && p.id === id);
+  }
+
+  listMessengerConversationsForStaff(actor: PublicStaffUser): Array<MessengerConversation & { unreadCount: number }> {
+    return this.messengerConversations
+      .filter((c) => this.isMessengerParticipant(c, 'staff', actor.id))
+      .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+      .map((c) => ({ ...clone(c), unreadCount: this.countUnread(c, 'staff', actor.id) }));
+  }
+
+  listMessengerConversationsForClient(clientId: string): Array<MessengerConversation & { unreadCount: number }> {
+    return this.messengerConversations
+      .filter((c) => this.isMessengerParticipant(c, 'client', clientId))
+      .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+      .map((c) => ({ ...clone(c), unreadCount: this.countUnread(c, 'client', clientId) }));
+  }
+
+  private countUnread(conv: MessengerConversation, type: MessengerParticipant['type'], id: string): number {
+    return this.messengerMessages.filter(
+      (m) => m.conversationId === conv.id && m.senderType !== type && m.readAt === null && this.isMessengerParticipant(conv, type, id),
+    ).length;
+  }
+
+  getMessengerMessages(
+    actor: { type: MessengerParticipant['type']; id: string },
+    conversationId: string,
+  ): { ok: true; conversation: MessengerConversation; messages: MessengerMessage[] } | { ok: false; error: string } {
+    const conv = this.messengerConversations.find((c) => c.id === conversationId);
+    if (!conv) return { ok: false, error: 'Conversation introuvable.' };
+    if (!this.isMessengerParticipant(conv, actor.type, actor.id)) {
+      return { ok: false, error: 'Accès refusé à cette conversation.' };
+    }
+    const messages = this.messengerMessages
+      .filter((m) => m.conversationId === conversationId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((m) => clone(m));
+    return { ok: true, conversation: clone(conv), messages };
+  }
+
+  createMessengerConversation(
+    actor: { type: MessengerParticipant['type']; id: string },
+    input: { kind: MessengerKind; participantType: MessengerParticipant['type']; participantId: string; subject?: string; storeId?: string },
+  ): { ok: true; conversation: MessengerConversation } | { ok: false; error: string } {
+    const actorStaff = actor.type === 'staff' ? this.staffUsers.find((u) => u.id === actor.id) : undefined;
+    if (actor.type === 'staff' && !actorStaff) return { ok: false, error: 'Acteur introuvable.' };
+    const other = this.messengerParticipant(input.participantType, input.participantId);
+    if (!other) return { ok: false, error: 'Participant introuvable.' };
+    if (other.type === actor.type && other.id === actor.id) return { ok: false, error: 'Participant invalide.' };
+
+    // Règle : jamais d'ADMIN↔ADMIN.
+    if (actorStaff?.role === 'ADMIN' && other.type === 'staff' && other.role === 'ADMIN') {
+      return { ok: false, error: 'Les administrateurs ne peuvent pas discuter entre eux.' };
+    }
+
+    // Un client ne peut initier qu'une réclamation (ADMIN_CLIENT) vers un admin.
+    if (actor.type === 'client') {
+      if (input.kind !== 'ADMIN_CLIENT') {
+        return { ok: false, error: 'Action non autorisée.' };
+      }
+      if (other.type !== 'staff' || (other.role !== 'ADMIN' && other.role !== 'SUPERADMIN')) {
+        return { ok: false, error: 'Aucun administrateur disponible.' };
+      }
+    }
+
+    if (input.kind === 'ADMIN_SUPERADMIN') {
+      if (actor.type !== 'staff' || other.type !== 'staff') {
+        return { ok: false, error: 'Conversation réservée au personnel.' };
+      }
+      const isSuper = (r?: string) => r === 'SUPERADMIN';
+      if (!((isSuper(actorStaff?.role) && other.role === 'ADMIN') || (actorStaff?.role === 'ADMIN' && isSuper(other.role)))) {
+        return { ok: false, error: 'Cette conversation doit relier un Admin et un Superadmin.' };
+      }
+    } else if (input.kind === 'ADMIN_STAFF') {
+      if (other.type !== 'staff' || other.role === 'ADMIN' || other.role === 'SUPERADMIN') {
+        return { ok: false, error: 'Le participant doit être un employé (non-admin).' };
+      }
+      if (actorStaff && actorStaff.role !== 'SUPERADMIN' && !other.id) {
+        return { ok: false, error: 'Accès refusé.' };
+      }
+      const otherStaff = this.staffUsers.find((u) => u.id === other.id);
+      if (actorStaff && actorStaff.role !== 'SUPERADMIN' && otherStaff && !otherStaff.storeIds.some((sid) => actorStaff.storeIds.includes(sid))) {
+        return { ok: false, error: 'Employé hors de votre boutique.' };
+      }
+    } else if (input.kind === 'ADMIN_CLIENT') {
+      if (actor.type === 'client') {
+        // other already validated as admin above.
+      } else if (other.type !== 'client') {
+        return { ok: false, error: 'Le participant doit être un client.' };
+      }
+    }
+
+    const participants: MessengerParticipant[] = [
+      { type: actor.type, id: actor.id, name: actorStaff?.name ?? this.clientAccounts.find((c) => c.id === actor.id)?.name ?? 'Utilisateur', role: actorStaff?.role },
+      other,
+    ];
+    const now = new Date().toISOString();
+    const conv: MessengerConversation = {
+      id: `conv-${crypto.randomUUID().slice(0, 10)}`,
+      kind: input.kind,
+      subject: (input.subject ?? '').trim().slice(0, 160) || 'Nouvelle conversation',
+      storeId: input.storeId,
+      participants,
+      createdByType: actor.type,
+      createdById: actor.id,
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+      lastMessagePreview: '',
+    };
+    this.messengerConversations.push(conv);
+    this.save();
+    return { ok: true, conversation: clone(conv) };
+  }
+
+  postMessengerMessage(
+    actor: { type: MessengerParticipant['type']; id: string },
+    conversationId: string,
+    input: { body: string; clientMessageId?: string; attachment?: MessengerAttachment },
+  ): { ok: true; message: MessengerMessage } | { ok: false; error: string } {
+    const conv = this.messengerConversations.find((c) => c.id === conversationId);
+    if (!conv) return { ok: false, error: 'Conversation introuvable.' };
+    if (!this.isMessengerParticipant(conv, actor.type, actor.id)) {
+      return { ok: false, error: 'Accès refusé à cette conversation.' };
+    }
+    const body = String(input.body ?? '').trim().slice(0, 4000);
+    if (!body && !input.attachment) return { ok: false, error: 'Message vide.' };
+    if (input.clientMessageId) {
+      const existing = this.messengerMessages.find(
+        (m) => m.conversationId === conversationId && m.senderId === actor.id && m.clientMessageId === input.clientMessageId,
+      );
+      if (existing) return { ok: true, message: clone(existing) };
+    }
+    const sender = this.messengerParticipant(actor.type, actor.id);
+    const now = new Date().toISOString();
+    const message: MessengerMessage = {
+      id: `mmsg-${crypto.randomUUID().slice(0, 10)}`,
+      conversationId,
+      senderType: actor.type,
+      senderId: actor.id,
+      senderName: sender?.name ?? 'Utilisateur',
+      body,
+      attachment: input.attachment,
+      createdAt: now,
+      readAt: null,
+      clientMessageId: input.clientMessageId?.slice(0, 80) || undefined,
+    };
+    this.messengerMessages.push(message);
+    if (this.messengerMessages.length > 5000) this.messengerMessages.splice(0, this.messengerMessages.length - 5000);
+    conv.lastMessageAt = now;
+    conv.updatedAt = now;
+    conv.lastMessagePreview = body.slice(0, 120) || (input.attachment ? '📎 Pièce jointe' : '');
+    // Notifications push pour les autres participants.
+    for (const p of conv.participants) {
+      if (p.type === actor.type && p.id === actor.id) continue;
+      this.messengerNotifications.unshift({
+        id: `mnotif-${crypto.randomUUID().slice(0, 10)}`,
+        userId: p.id,
+        userType: p.type,
+        conversationId,
+        messageId: message.id,
+        fromName: message.senderName,
+        preview: conv.lastMessagePreview,
+        createdAt: now,
+        read: false,
+      });
+      // Déclenchement push (stockage des abonnements pour dispatch externe).
+      if (p.type === 'staff') this.getPushSubscriptionsForUser(p.id);
+    }
+    if (this.messengerNotifications.length > 1000) this.messengerNotifications.length = 1000;
+    this.save();
+    return { ok: true, message: clone(message) };
+  }
+
+  markMessengerConversationRead(actor: { type: MessengerParticipant['type']; id: string }, conversationId: string): number {
+    const conv = this.messengerConversations.find((c) => c.id === conversationId);
+    if (!conv || !this.isMessengerParticipant(conv, actor.type, actor.id)) return 0;
+    const now = new Date().toISOString();
+    let count = 0;
+    for (const m of this.messengerMessages) {
+      if (m.conversationId === conversationId && m.senderType !== actor.type && !m.readAt) {
+        m.readAt = now;
+        count += 1;
+      }
+    }
+    for (const n of this.messengerNotifications) {
+      if (n.userId === actor.id && n.userType === actor.type && !n.read) n.read = true;
+    }
+    if (count > 0) this.save();
+    return count;
+  }
+
+  listMessengerNotifications(actor: { type: MessengerParticipant['type']; id: string }): MessengerNotification[] {
+    return this.messengerNotifications
+      .filter((n) => n.userId === actor.id && n.userType === actor.type)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 50)
+      .map((n) => clone(n));
+  }
+
+  unreadMessengerCount(actor: { type: MessengerParticipant['type']; id: string }): number {
+    return this.messengerNotifications.filter((n) => n.userId === actor.id && n.userType === actor.type && !n.read).length;
+  }
+
+  // =========================================================================
+  // M01 — Superadmin & boutiques (administration centrale)
+  // =========================================================================
+
+  listBoutiques(filter?: { search?: string; lifecycle?: string; organizationId?: string }): Store[] {
+    let list = this.stores.slice();
+    if (filter?.organizationId) list = list.filter((s) => s.organizationId === filter.organizationId);
+    if (filter?.lifecycle) list = list.filter((s) => (s.lifecycle ?? (s.status === 'active' ? 'ACTIVE' : 'BROUILLON')) === filter.lifecycle);
+    if (filter?.search) {
+      const q = filter.search.toLowerCase();
+      list = list.filter((s) => s.name.toLowerCase().includes(q) || (s.code ?? '').toLowerCase().includes(q) || s.city.toLowerCase().includes(q));
+    }
+    return list.map((s) => clone(s));
+  }
+
+  getBoutique(id: string): Store | undefined {
+    const s = this.stores.find((x) => x.id === id);
+    return s ? clone(s) : undefined;
+  }
+
+  createBoutique(
+    actor: PublicStaffUser,
+    input: { name: string; code?: string; slug?: string; organizationId?: string; city?: string; address?: string; adminEmail?: string; adminName?: string },
+  ): { ok: true; store: Store } | { ok: false; error: string } {
+    const name = String(input.name ?? '').trim().slice(0, 180);
+    if (!name) return { ok: false, error: 'Nom requis.' };
+    const code = (input.code?.trim() || `BTQ-${crypto.randomUUID().slice(0, 6).toUpperCase()}`).slice(0, 40);
+    if (this.stores.some((s) => s.code === code)) return { ok: false, error: 'Code déjà utilisé.' };
+    const baseSlug = (input.slug?.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 180);
+    let slug = baseSlug || `boutique-${crypto.randomUUID().slice(0, 6)}`;
+    if (this.stores.some((s) => s.slug === slug)) slug = `${slug}-${crypto.randomUUID().slice(0, 4)}`;
+    if (input.organizationId && !this.exploitants.some((e) => e.id === input.organizationId)) {
+      return { ok: false, error: 'Exploitant introuvable.' };
+    }
+    const now = new Date().toISOString();
+    const store: Store = {
+      id: `store-${crypto.randomUUID().slice(0, 8)}`,
+      slug,
+      name,
+      city: String(input.city ?? '').trim().slice(0, 120) || 'Antananarivo',
+      specialty: '',
+      description: '',
+      status: 'inactive',
+      image: '',
+      subscriptionPlan: 'essentiel',
+      published: false,
+      address: input.address ? String(input.address).slice(0, 240) : undefined,
+      organizationId: input.organizationId,
+      code,
+      lifecycle: 'BROUILLON',
+      createdAt: now,
+    };
+    this.stores.push(store);
+    this.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: 'boutique.created',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `Création boutique ${store.name} (${code})`,
+    });
+    this.save();
+    return { ok: true, store: clone(store) };
+  }
+
+  updateBoutique(
+    actor: PublicStaffUser,
+    id: string,
+    patch: { name?: string; city?: string; address?: string; organizationId?: string },
+  ): { ok: true; store: Store } | { ok: false; error: string } {
+    const store = this.stores.find((s) => s.id === id);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+    if (patch.organizationId && !this.exploitants.some((e) => e.id === patch.organizationId)) {
+      return { ok: false, error: 'Exploitant introuvable.' };
+    }
+    if (patch.name !== undefined) store.name = String(patch.name).trim().slice(0, 180) || store.name;
+    if (patch.city !== undefined) store.city = String(patch.city).trim().slice(0, 120) || store.city;
+    if (patch.address !== undefined) store.address = String(patch.address).slice(0, 240);
+    if (patch.organizationId !== undefined) store.organizationId = patch.organizationId;
+    this.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: 'boutique.updated',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `Modification boutique ${store.name}`,
+    });
+    this.save();
+    return { ok: true, store: clone(store) };
+  }
+
+  transitionBoutique(
+    actor: PublicStaffUser,
+    id: string,
+    action: 'activate' | 'suspend' | 'reactivate' | 'archive',
+    motif: string,
+  ): { ok: true; store: Store } | { ok: false; error: string } {
+    const store = this.stores.find((s) => s.id === id);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+    const reason = String(motif ?? '').trim().slice(0, 400);
+    if (!reason) return { ok: false, error: 'Motif requis.' };
+    const current = store.lifecycle ?? (store.status === 'active' ? 'ACTIVE' : 'BROUILLON');
+    let target: Store['lifecycle'];
+    if (action === 'activate') {
+      if (current !== 'EN_CONFIGURATION' && current !== 'BROUILLON') return { ok: false, error: 'Transition invalide.' };
+      target = 'ACTIVE';
+    } else if (action === 'suspend') {
+      if (current !== 'ACTIVE') return { ok: false, error: 'Transition invalide.' };
+      target = 'SUSPENDUE';
+    } else if (action === 'reactivate') {
+      if (current !== 'SUSPENDUE') return { ok: false, error: 'Transition invalide.' };
+      target = 'ACTIVE';
+    } else {
+      if (current === 'ACTIVE') return { ok: false, error: 'Clôture contrôlée exigée (passer par suspension).' };
+      target = 'ARCHIVEE';
+    }
+    store.lifecycle = target;
+    store.status = target === 'ACTIVE' ? 'active' : 'inactive';
+    if (target === 'ARCHIVEE') store.archivedAt = new Date().toISOString();
+    this.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: `boutique.${action}`,
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `Boutique ${store.name} → ${target} — motif: ${reason}`,
+    });
+    this.save();
+    return { ok: true, store: clone(store) };
+  }
+
+  inviteBoutiqueAdmin(
+    actor: PublicStaffUser,
+    storeId: string,
+    input: { name?: string; email: string },
+  ): { ok: true; invitationToken: string; userId: string } | { ok: false; error: string } {
+    const store = this.stores.find((s) => s.id === storeId);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+    const email = String(input.email ?? '').trim().toLowerCase();
+    if (!email) return { ok: false, error: 'E-mail requis.' };
+    let user = this.staffUsers.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      user = {
+        id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+        name: String(input.name ?? email).slice(0, 120),
+        email,
+        role: 'ADMIN',
+        storeIds: [storeId],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword(crypto.randomUUID()),
+      };
+      this.staffUsers.push(user);
+    } else if (!user.storeIds.includes(storeId)) {
+      user.storeIds.push(storeId);
+    }
+    const u = user as StaffUser;
+    const membership: Membership = {
+      id: `mem-${crypto.randomUUID().slice(0, 8)}`,
+      userId: u.id,
+      organizationId: store.organizationId ?? '',
+      boutiqueId: storeId,
+      role: 'ADMIN',
+      status: 'INVITED',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.memberships.push(membership);
+    const { token } = this.createOneTimeToken(u.id, 'INVITATION', 7 * 24 * 3600, { email, storeId, membershipId: membership.id });
+    this.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: 'boutique.admin_invited',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `Invitation Admin ${email} pour ${store.name}`,
+    });
+    this.save();
+    return { ok: true, invitationToken: token, userId: u.id };
+  }
+
+  boutiqueHistory(storeId: string): AuditLog[] {
+    return this.auditLogs
+      .filter((e) => e.entityId === storeId || e.storeId === storeId)
+      .slice(-50)
+      .reverse()
+      .map((e) => clone(e));
+  }
+
+  platformDashboard(): {
+    total: number;
+    byLifecycle: Record<string, number>;
+    pendingInvitations: number;
+    alerts: number;
+  } {
+    const byLifecycle: Record<string, number> = { BROUILLON: 0, EN_CONFIGURATION: 0, ACTIVE: 0, SUSPENDUE: 0, ARCHIVEE: 0 };
+    for (const s of this.stores) {
+      const lc = s.lifecycle ?? (s.status === 'active' ? 'ACTIVE' : 'BROUILLON');
+      byLifecycle[lc] = (byLifecycle[lc] ?? 0) + 1;
+    }
+    return {
+      total: this.stores.length,
+      byLifecycle,
+      pendingInvitations: this.memberships.filter((m) => m.status === 'INVITED').length,
+      alerts: byLifecycle.SUSPENDUE + this.messengerNotifications.filter((n) => !n.read).length,
+    };
+  }
+
+  // =========================================================================
+  // M04 — Activation / suspension / réactivation (autorité du cycle de vie)
+  // =========================================================================
+
+  listLifecycleBlocks(boutiqueId: string): LifecycleBlock[] {
+    return this.lifecycleBlocks.filter((b) => b.boutiqueId === boutiqueId).map((b) => clone(b));
+  }
+
+  addLifecycleBlock(
+    actor: PublicStaffUser,
+    boutiqueId: string,
+    type: LifecycleBlock['type'],
+    reasonCode: string,
+    reasonSummary: string,
+  ): { ok: true; block: LifecycleBlock } | { ok: false; error: string } {
+    if (!this.stores.some((s) => s.id === boutiqueId)) return { ok: false, error: 'Boutique introuvable.' };
+    const block: LifecycleBlock = {
+      id: `blk-${crypto.randomUUID().slice(0, 8)}`,
+      boutiqueId,
+      type,
+      status: 'ACTIVE',
+      reasonCode: reasonCode.slice(0, 60),
+      reasonSummary: reasonSummary.slice(0, 300),
+      createdAt: new Date().toISOString(),
+    };
+    this.lifecycleBlocks.push(block);
+    this.addAudit({ entityType: 'store', entityId: boutiqueId, action: 'lifecycle.block.opened', actorId: actor.id, actorName: actor.name, storeId: boutiqueId, summary: `Blocage ${type}: ${reasonSummary}` });
+    this.save();
+    return { ok: true, block: clone(block) };
+  }
+
+  clearLifecycleBlock(actor: PublicStaffUser, blockId: string): { ok: true } | { ok: false; error: string } {
+    const block = this.lifecycleBlocks.find((b) => b.id === blockId);
+    if (!block) return { ok: false, error: 'Blocage introuvable.' };
+    block.status = 'CLEARED';
+    block.clearedAt = new Date().toISOString();
+    this.addAudit({ entityType: 'store', entityId: block.boutiqueId, action: 'lifecycle.block.cleared', actorId: actor.id, actorName: actor.name, storeId: block.boutiqueId, summary: `Blocage levé ${block.type}` });
+    this.save();
+    return { ok: true };
+  }
+
+  // Liaison M03 → M04 : ouvre/ferme le blocage financier selon l'abonnement
+  syncFinancialBlock(boutiqueId: string): void {
+    const sub = this.subscriptions.find((s) => s.storeId === boutiqueId);
+    const financialActive = sub ? sub.status === 'past_due' || sub.status === 'suspended' : true;
+    const existing = this.lifecycleBlocks.find((b) => b.boutiqueId === boutiqueId && b.type === 'FINANCIAL' && b.status === 'ACTIVE');
+    if (financialActive && !existing) {
+      this.lifecycleBlocks.push({ id: `blk-${crypto.randomUUID().slice(0, 8)}`, boutiqueId, type: 'FINANCIAL', status: 'ACTIVE', reasonCode: 'SUBSCRIPTION_PAST_DUE', reasonSummary: 'Abonnement SaaS en retard ou suspendu', createdAt: new Date().toISOString() });
+      this.appendOutbox('boutique.lifecycle.block.opened.v1', { boutiqueId, type: 'FINANCIAL' });
+      this.save();
+    } else if (!financialActive && existing) {
+      existing.status = 'CLEARED';
+      existing.clearedAt = new Date().toISOString();
+      this.appendOutbox('boutique.lifecycle.block.cleared.v1', { boutiqueId, type: 'FINANCIAL' });
+      this.save();
+    }
+  }
+
+  eligibility(boutiqueId: string): { eligible: boolean; checks: EligibilityCheck[] } {
+    const store = this.stores.find((s) => s.id === boutiqueId);
+    const checks: EligibilityCheck[] = [];
+    checks.push({ code: 'BOUTIQUE_EXISTS', label: 'Boutique existante', result: store ? 'SATISFAIT' : 'NON_SATISFAIT', source: 'M01' });
+    const hasAdmin = this.staffUsers.some((u) => u.active && u.role === 'ADMIN' && u.storeIds.includes(boutiqueId));
+    checks.push({ code: 'ADMIN_PRINCIPAL_READY', label: 'Admin principal actif', result: hasAdmin ? 'SATISFAIT' : 'NON_SATISFAIT', source: 'M05' });
+    const exploitant = store?.organizationId ? this.exploitants.find((e) => e.id === store.organizationId) : undefined;
+    checks.push({ code: 'COMPLIANCE_VALID', label: 'Conformité exploitant (M02)', result: exploitant?.status === 'VERIFIED' ? 'SATISFAIT' : exploitant ? 'NON_SATISFAIT' : 'EN_ATTENTE', source: 'M02' });
+    const sub = this.subscriptions.find((s) => s.storeId === boutiqueId);
+    checks.push({ code: 'SUBSCRIPTION_ELIGIBLE', label: 'Abonnement SaaS (M03)', result: sub && sub.status === 'active' ? 'SATISFAIT' : sub ? 'NON_SATISFAIT' : 'EN_ATTENTE', source: 'M03' });
+    const activeBlocks = this.lifecycleBlocks.filter((b) => b.boutiqueId === boutiqueId && b.status === 'ACTIVE');
+    checks.push({ code: 'NO_ACTIVE_BLOCKS', label: 'Aucun blocage actif', result: activeBlocks.length === 0 ? 'SATISFAIT' : 'NON_SATISFAIT', source: 'M04' });
+    const eligible = checks.every((c) => c.result === 'SATISFAIT');
+    return { eligible, checks };
+  }
+
+  createLifecycleRequest(
+    actor: PublicStaffUser,
+    boutiqueId: string,
+    type: LifecycleRequest['type'],
+    reason: string,
+  ): { ok: true; request: LifecycleRequest } | { ok: false; error: string } {
+    if (!this.stores.some((s) => s.id === boutiqueId)) return { ok: false, error: 'Boutique introuvable.' };
+    const open = this.lifecycleRequests.find((r) => r.boutiqueId === boutiqueId && r.type === type && r.status === 'SUBMITTED');
+    if (open) return { ok: false, error: 'Une demande est déjà en cours pour cette boutique.' };
+    const req: LifecycleRequest = {
+      id: `lreq-${crypto.randomUUID().slice(0, 8)}`,
+      boutiqueId,
+      type,
+      status: 'SUBMITTED',
+      requestedById: actor.id,
+      requestedByName: actor.name,
+      reason: reason.slice(0, 400),
+      createdAt: new Date().toISOString(),
+    };
+    this.lifecycleRequests.push(req);
+    this.addAudit({ entityType: 'store', entityId: boutiqueId, action: `lifecycle.request.${type.toLowerCase()}`, actorId: actor.id, actorName: actor.name, storeId: boutiqueId, summary: `Demande ${type} — ${reason}` });
+    this.save();
+    return { ok: true, request: clone(req) };
+  }
+
+  decideLifecycleRequest(
+    actor: PublicStaffUser,
+    requestId: string,
+    approve: boolean,
+    reason: string,
+  ): { ok: true; request: LifecycleRequest; boutique?: Store } | { ok: false; error: string } {
+    const req = this.lifecycleRequests.find((r) => r.id === requestId);
+    if (!req) return { ok: false, error: 'Demande introuvable.' };
+    if (req.status !== 'SUBMITTED') return { ok: false, error: 'Demande déjà traitée.' };
+    if (req.requestedById === actor.id) return { ok: false, error: 'Auto-approbation interdite.' };
+    req.status = approve ? 'APPROVED' : 'REJECTED';
+    req.decidedById = actor.id;
+    req.decidedByName = actor.name;
+    req.decisionReason = reason.slice(0, 400);
+    req.decidedAt = new Date().toISOString();
+    let boutique: Store | undefined;
+    if (approve) {
+      const elig = this.eligibility(req.boutiqueId);
+      if (req.type !== 'SUSPEND' && !elig.eligible) {
+        req.status = 'REJECTED';
+        req.decisionReason = 'Préconditions non satisfaites.';
+        this.save();
+        return { ok: false, error: 'Préconditions non satisfaites.' };
+      }
+      const action = req.type === 'ACTIVATE' ? 'activate' : req.type === 'SUSPEND' ? 'suspend' : 'reactivate';
+      const res = this.transitionBoutique(actor, req.boutiqueId, action, reason || req.reason || 'Décision M04');
+      if (!res.ok) {
+        req.status = 'REJECTED';
+        this.save();
+        return { ok: false, error: res.error };
+      }
+      boutique = res.store;
+    }
+    this.addAudit({ entityType: 'store', entityId: req.boutiqueId, action: `lifecycle.decision.${approve ? 'approved' : 'rejected'}`, actorId: actor.id, actorName: actor.name, storeId: req.boutiqueId, summary: `Décision ${req.type} ${approve ? 'approuvée' : 'refusée'}${reason ? ` — ${reason}` : ''}` });
+    this.save();
+    return { ok: true, request: clone(req), boutique };
+  }
+
+  listLifecycleRequests(status?: string): LifecycleRequest[] {
+    return this.lifecycleRequests
+      .filter((r) => !status || r.status === status)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => clone(r));
+  }
+
+  lifecycleOverview(): { byStatus: Record<string, number>; activeBlocks: number; pendingRequests: number } {
+    const byStatus: Record<string, number> = { BROUILLON: 0, EN_CONFIGURATION: 0, ACTIVE: 0, SUSPENDUE: 0, ARCHIVEE: 0 };
+    for (const s of this.stores) {
+      const lc = s.lifecycle ?? (s.status === 'active' ? 'ACTIVE' : 'BROUILLON');
+      byStatus[lc] = (byStatus[lc] ?? 0) + 1;
+    }
+    return {
+      byStatus,
+      activeBlocks: this.lifecycleBlocks.filter((b) => b.status === 'ACTIVE').length,
+      pendingRequests: this.lifecycleRequests.filter((r) => r.status === 'SUBMITTED').length,
+    };
+  }
+
   listSubscriptions(actor: PublicStaffUser): SubscriptionRecord[] {
     if (actor.role !== 'SUPERADMIN') return [];
     return this.subscriptions.map((s) => clone(s));
+  }
+
+  // M03 — Abonnement du personnel (Admin boutique)
+  getSubscriptionForStaff(actor: PublicStaffUser): SubscriptionRecord | undefined {
+    const storeId = actor.storeIds[0];
+    if (!storeId) return undefined;
+    const sub = this.subscriptions.find((s) => s.storeId === storeId);
+    return sub ? clone(sub) : undefined;
+  }
+
+  upgradeSubscription(
+    actor: PublicStaffUser,
+    plan: SubscriptionPlan,
+    cycle: 'monthly' | 'annual',
+  ): { ok: true; subscription: SubscriptionRecord } | { ok: false; error: string } {
+    const storeId = actor.storeIds[0];
+    if (!storeId) return { ok: false, error: 'Aucune boutique associée.' };
+    const sub = this.subscriptions.find((s) => s.storeId === storeId);
+    if (!sub) return { ok: false, error: 'Abonnement introuvable.' };
+    const catalog = SUBSCRIPTION_PLAN_CATALOG.find((p) => p.plan === plan);
+    if (!catalog) return { ok: false, error: 'Plan invalide.' };
+    const order = (p: SubscriptionPlan) => VALID_SUBSCRIPTION_PLANS.indexOf(p);
+    if (order(plan) < order(sub.plan)) {
+      return { ok: false, error: 'Le changement vers un plan inférieur doit être demandé au support.' };
+    }
+    sub.plan = plan;
+    sub.cycle = cycle;
+    sub.monthlyFee = catalog.monthlyFee;
+    sub.annualFee = catalog.annualFee;
+    sub.quotaUsers = catalog.quotaUsers;
+    sub.quotaProducts = catalog.quotaProducts;
+    sub.quotaSales = catalog.quotaSales;
+    sub.status = plan === 'trial' ? 'trial' : 'active';
+    const months = cycle === 'annual' ? 12 : 1;
+    const base = new Date(sub.renewalDate);
+    const next = Number.isNaN(base.getTime()) ? new Date() : base;
+    next.setMonth(next.getMonth() + months);
+    sub.renewalDate = next.toISOString();
+    sub.updatedAt = new Date().toISOString();
+    this.syncFinancialBlock(storeId);
+    this.addAudit({ entityType: 'store', entityId: storeId, action: 'subscription.upgraded', actorId: actor.id, actorName: actor.name, storeId, summary: `Abonnement ${sub.storeName} → ${catalog.label} (${cycle})` });
+    this.save();
+    return { ok: true, subscription: clone(sub) };
+  }
+
+  // M03 — Souscription idempotente (prix serveur, consentement)
+  createSubscriptionOrder(
+    actor: PublicStaffUser,
+    input: { plan: SubscriptionPlan; cycle: 'monthly' | 'annual'; idempotencyKey?: string; consent?: boolean },
+  ): { ok: true; order: SubscriptionOrder; subscription: SubscriptionRecord } | { ok: false; error: string } {
+    const storeId = actor.storeIds[0];
+    if (!storeId) return { ok: false, error: 'Aucune boutique associée.' };
+    const sub = this.subscriptions.find((s) => s.storeId === storeId);
+    if (!sub) return { ok: false, error: 'Abonnement introuvable.' };
+    if (!input.consent) return { ok: false, error: 'Consentement requis.' };
+    const catalog = SUBSCRIPTION_PLAN_CATALOG.find((p) => p.plan === input.plan);
+    if (!catalog) return { ok: false, error: 'Plan invalide.' };
+    const key = input.idempotencyKey?.trim();
+    if (key) {
+      const existing = this.subscriptionOrders.find((o) => o.idempotencyKey === key && o.storeId === storeId);
+      if (existing) {
+        const current = this.subscriptions.find((s) => s.storeId === storeId)!;
+        return { ok: true, order: clone(existing), subscription: clone(current) };
+      }
+    }
+    // Prix calculé serveur (jamais depuis le navigateur)
+    const amount = input.cycle === 'annual' ? catalog.annualFee : catalog.monthlyFee;
+    const order: SubscriptionOrder = {
+      id: `sord-${crypto.randomUUID().slice(0, 8)}`,
+      storeId,
+      storeName: sub.storeName,
+      plan: input.plan,
+      cycle: input.cycle,
+      amount,
+      currency: 'Ar',
+      status: 'CONFIRMED',
+      idempotencyKey: key,
+      consent: true,
+      createdAt: new Date().toISOString(),
+    };
+    this.subscriptionOrders.push(order);
+    if (this.subscriptionOrders.length > 2000) this.subscriptionOrders.splice(0, this.subscriptionOrders.length - 2000);
+    const applied = this.upgradeSubscription(actor, input.plan, input.cycle);
+    if (!applied.ok) return { ok: false, error: applied.error };
+    this.addAudit({ entityType: 'store', entityId: storeId, action: 'subscription.order.created', actorId: actor.id, actorName: actor.name, storeId, summary: `Souscription ${catalog.label} (${input.cycle}) — ${amount} Ar` });
+    this.save();
+    return { ok: true, order: clone(order), subscription: applied.subscription };
+  }
+
+  // M03 — Consommation des quotas (calcul depuis les données réelles)
+  getQuotaUsage(storeId: string): QuotaUsage {
+    const sub = this.subscriptions.find((s) => s.storeId === storeId);
+    const users = this.staffUsers.filter((u) => u.active && u.storeIds.includes(storeId)).length;
+    const products = this.products.filter((p) => p.storeId === storeId).length;
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const sales = this.orders.filter((o) => o.storeAllocations.some((a) => a.storeId === storeId) && new Date(o.createdAt).getTime() >= monthStart.getTime()).length;
+    return {
+      storeId,
+      period: monthStart.toISOString().slice(0, 7),
+      users: { used: users, limit: sub?.quotaUsers ?? 0 },
+      products: { used: products, limit: sub?.quotaProducts ?? null },
+      sales: { used: sales, limit: sub?.quotaSales ?? null },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  // =========================================================================
+  // M03 — Facturation SaaS (factures, paiements, avoirs, promotions, outbox)
+  // =========================================================================
+
+  private appendOutbox(topic: string, payload: Record<string, unknown>): void {
+    this.outboxEvents.push({ id: `out-${crypto.randomUUID().slice(0, 8)}`, topic, payload, status: 'PENDING', createdAt: new Date().toISOString() });
+    if (this.outboxEvents.length > 1000) this.outboxEvents.splice(0, this.outboxEvents.length - 1000);
+  }
+
+  listOutbox(): OutboxEvent[] {
+    return this.outboxEvents.slice(-50).reverse().map((e) => clone(e));
+  }
+
+  // M06 — Délégations temporaires + droits effectifs
+  listDelegations(boutiqueId?: string): AccessDelegation[] {
+    return this.accessDelegations
+      .filter((d) => !boutiqueId || d.boutiqueId === boutiqueId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((d) => clone(d));
+  }
+
+  createDelegation(
+    actor: PublicStaffUser,
+    input: { boutiqueId: string; granteeId: string; permissions: string[]; endsAt: string; reason: string },
+  ): { ok: true; delegation: AccessDelegation } | { ok: false; error: string } {
+    const grantorPerms = ROLE_PERMISSIONS[actor.role] ?? [];
+    const grantee = this.staffUsers.find((u) => u.id === input.granteeId);
+    if (!grantee) return { ok: false, error: 'Bénéficiaire introuvable.' };
+    if (grantee.id === actor.id) return { ok: false, error: 'Auto-délégation interdite.' };
+    if (actor.role === 'ADMIN' && grantee.role === 'ADMIN') return { ok: false, error: 'Délégation Admin↔Admin interdite.' };
+    const requested = Array.isArray(input.permissions) ? input.permissions : [];
+    if (requested.length === 0) return { ok: false, error: 'Permissions requises.' };
+    const notDelegable = requested.filter((p) => !grantorPerms.includes(p as never));
+    if (notDelegable.length > 0) return { ok: false, error: `Permissions non délégables: ${notDelegable.join(', ')}` };
+    const ends = new Date(input.endsAt).getTime();
+    if (!input.endsAt || Number.isNaN(ends) || ends <= Date.now()) return { ok: false, error: 'Date de fin invalide.' };
+    const delegation: AccessDelegation = {
+      id: `del-${crypto.randomUUID().slice(0, 8)}`,
+      boutiqueId: input.boutiqueId,
+      grantorId: actor.id,
+      grantorName: actor.name,
+      granteeId: grantee.id,
+      granteeName: grantee.name,
+      permissions: requested.slice(0, 50),
+      startsAt: new Date().toISOString(),
+      endsAt: new Date(ends).toISOString(),
+      status: 'ACTIVE',
+      reason: String(input.reason ?? '').slice(0, 300),
+      createdAt: new Date().toISOString(),
+    };
+    this.accessDelegations.push(delegation);
+    this.addAudit({ entityType: 'user', entityId: grantee.id, action: 'access.delegation.created', actorId: actor.id, actorName: actor.name, storeId: input.boutiqueId || null, summary: `Délégation ${requested.length} permission(s) à ${grantee.name}` });
+    this.save();
+    return { ok: true, delegation: clone(delegation) };
+  }
+
+  revokeDelegation(actor: PublicStaffUser, id: string): { ok: true } | { ok: false; error: string } {
+    const d = this.accessDelegations.find((x) => x.id === id);
+    if (!d) return { ok: false, error: 'Délégation introuvable.' };
+    if (d.grantorId !== actor.id && actor.role !== 'SUPERADMIN') return { ok: false, error: 'Accès refusé.' };
+    d.status = 'REVOKED';
+    this.addAudit({ entityType: 'user', entityId: d.granteeId, action: 'access.delegation.revoked', actorId: actor.id, actorName: actor.name, storeId: d.boutiqueId || null, summary: `Révocation délégation ${d.id}` });
+    this.save();
+    return { ok: true };
+  }
+
+  effectivePermissions(userId: string): string[] {
+    const user = this.staffUsers.find((u) => u.id === userId);
+    const base = user ? ROLE_PERMISSIONS[user.role] ?? [] : [];
+    const now = Date.now();
+    const delegated = this.accessDelegations
+      .filter((d) => d.granteeId === userId && d.status === 'ACTIVE' && new Date(d.startsAt).getTime() <= now && new Date(d.endsAt).getTime() >= now)
+      .flatMap((d) => d.permissions);
+    return Array.from(new Set([...base, ...delegated]));
+  }
+
+  myAccess(userId: string): { role: string; storeIds: string[]; permissions: string[] } | undefined {
+    const user = this.staffUsers.find((u) => u.id === userId);
+    if (!user) return undefined;
+    return { role: user.role, storeIds: user.storeIds, permissions: this.effectivePermissions(userId) };
+  }
+
+  // =========================================================================
+  // MEDIA sécurisé (vidéo / PDF / formation) — upload admin, download payant
+  // =========================================================================
+  addMediaAsset(
+    actor: PublicStaffUser,
+    input: { storeId: string; productId?: string; type: MediaAsset['type']; title: string; fileName: string; mimeType: string; contentBase64: string; requiresPayment?: boolean },
+  ): { ok: true; asset: MediaAsset } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(input.storeId)) {
+      return { ok: false, error: 'Accès refusé à cette boutique.' };
+    }
+    if (!input.contentBase64) return { ok: false, error: 'Fichier requis.' };
+    const asset: MediaAsset & { contentBase64: string } = {
+      id: `med-${crypto.randomUUID().slice(0, 8)}`,
+      storeId: input.storeId,
+      productId: input.productId,
+      type: input.type,
+      title: String(input.title ?? input.fileName).slice(0, 180),
+      fileName: String(input.fileName ?? 'fichier').slice(0, 200),
+      mimeType: String(input.mimeType ?? 'application/octet-stream').slice(0, 80),
+      size: Math.floor((input.contentBase64.length * 3) / 4),
+      requiresPayment: input.requiresPayment !== false,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+      contentBase64: input.contentBase64,
+    };
+    this.mediaAssets.push(asset);
+    this.addAudit({ entityType: 'store', entityId: input.storeId, action: 'media.upload', actorId: actor.id, actorName: actor.name, storeId: input.storeId, summary: `Média ${asset.title} (${asset.type})` });
+    this.save();
+    const { contentBase64: _omit, ...meta } = asset;
+    return { ok: true, asset: clone(meta) };
+  }
+
+  listMediaAssets(storeId?: string): MediaAsset[] {
+    return this.mediaAssets
+      .filter((m) => !storeId || m.storeId === storeId)
+      .map((m) => {
+        const { contentBase64: _omit, ...meta } = m;
+        return clone(meta);
+      });
+  }
+
+  deleteMediaAsset(actor: PublicStaffUser, id: string): { ok: true } | { ok: false; error: string } {
+    const idx = this.mediaAssets.findIndex((m) => m.id === id);
+    if (idx === -1) return { ok: false, error: 'Média introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(this.mediaAssets[idx].storeId)) {
+      return { ok: false, error: 'Accès refusé.' };
+    }
+    this.mediaAssets.splice(idx, 1);
+    this.save();
+    return { ok: true };
+  }
+
+  // Le client peut télécharger si le média est gratuit OU s'il a une commande payée couvrant la boutique/produit.
+  canClientDownloadMedia(clientId: string, mediaId: string): boolean {
+    const media = this.mediaAssets.find((m) => m.id === mediaId && m.status === 'ACTIVE');
+    if (!media) return false;
+    if (!media.requiresPayment) return true;
+    const account = this.clientAccounts.find((c) => c.id === clientId);
+    if (!account) return false;
+    const paid = this.orders.some((o) => {
+      if (o.customerId !== account.customerId || o.paymentStatus !== 'paid') return false;
+      if (media.productId) return o.items.some((it) => it.productId === media.productId);
+      return o.storeAllocations.some((a) => a.storeId === media.storeId);
+    });
+    return paid;
+  }
+
+  getMediaForDownload(clientId: string, mediaId: string): { ok: true; media: MediaAsset & { contentBase64: string } } | { ok: false; error: string; status: number } {
+    const media = this.mediaAssets.find((m) => m.id === mediaId && m.status === 'ACTIVE');
+    if (!media) return { ok: false, error: 'Média introuvable.', status: 404 };
+    if (!this.canClientDownloadMedia(clientId, mediaId)) {
+      return { ok: false, error: 'Paiement requis pour télécharger ce média.', status: 402 };
+    }
+    return { ok: true, media: clone(media) };
+  }
+
+  // =========================================================================
+  // PAIEMENTS Mobile Money / Carte — validation caisse → admin → propriétaire
+  // =========================================================================
+  createPaymentRequest(
+    input: { storeId: string; orderId?: string; customerId?: string; amount: number; currency?: string; method: PaymentRequest['method']; reference: string; smsProof?: string; payerPhone?: string; payerName?: string; submittedById?: string },
+  ): { ok: true; payment: PaymentRequest } | { ok: false; error: string } {
+    if (!input.reference?.trim()) return { ok: false, error: 'Référence de transfert requise.' };
+    if (!Number.isFinite(input.amount) || input.amount <= 0) return { ok: false, error: 'Montant invalide.' };
+    const now = new Date().toISOString();
+    const payment: PaymentRequest = {
+      id: `payr-${crypto.randomUUID().slice(0, 8)}`,
+      storeId: input.storeId,
+      orderId: input.orderId,
+      customerId: input.customerId,
+      amount: Math.round(input.amount),
+      currency: input.currency ?? 'Ar',
+      method: input.method,
+      reference: input.reference.trim().slice(0, 80),
+      smsProof: input.smsProof?.slice(0, 160),
+      payerPhone: input.payerPhone?.slice(0, 30),
+      payerName: input.payerName?.slice(0, 120),
+      status: 'SUBMITTED',
+      submittedById: input.submittedById,
+      history: [{ step: 'SUBMITTED', actorId: input.submittedById ?? '', actorName: 'Client', at: now }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.paymentRequests.push(payment);
+    this.addAudit({ entityType: 'payment', entityId: payment.id, action: 'payment.submitted', actorId: input.submittedById ?? '', actorName: 'Client', storeId: input.storeId, summary: `Paiement ${payment.method} ${payment.amount} Ar réf ${payment.reference}` });
+    this.save();
+    return { ok: true, payment: clone(payment) };
+  }
+
+  listPaymentRequests(storeId?: string): PaymentRequest[] {
+    return this.paymentRequests
+      .filter((p) => !storeId || p.storeId === storeId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((p) => clone(p));
+  }
+
+  listClientPayments(customerId: string): PaymentRequest[] {
+    return this.paymentRequests.filter((p) => p.customerId === customerId).map((p) => clone(p));
+  }
+
+  private transitionPayment(
+    actor: PublicStaffUser,
+    id: string,
+    expected: PaymentRequest['status'],
+    target: PaymentRequest['status'],
+    field: 'cashierVerifiedById' | 'adminApprovedById' | 'ownerApprovedById',
+    action: string,
+  ): { ok: true; payment: PaymentRequest } | { ok: false; error: string } {
+    const p = this.paymentRequests.find((x) => x.id === id);
+    if (!p) return { ok: false, error: 'Paiement introuvable.' };
+    if (!actor.storeIds.includes(p.storeId) && actor.role !== 'SUPERADMIN') return { ok: false, error: 'Accès refusé.' };
+    if (p.status !== expected) return { ok: false, error: `Étape requise: ${expected}.` };
+    p[field] = actor.id;
+    p.status = target;
+    p.updatedAt = new Date().toISOString();
+    p.history = [...(p.history ?? []), { step: target, actorId: actor.id, actorName: actor.name, at: p.updatedAt }];
+    this.addAudit({ entityType: 'payment', entityId: p.id, action, actorId: actor.id, actorName: actor.name, storeId: p.storeId, summary: `${action} paiement ${p.id}` });
+    this.save();
+    return { ok: true, payment: clone(p) };
+  }
+
+  verifyPaymentByCashier(actor: PublicStaffUser, id: string) {
+    return this.transitionPayment(actor, id, 'SUBMITTED', 'CASHIER_VERIFIED', 'cashierVerifiedById', 'payment.cashier_verified');
+  }
+  approvePaymentByAdmin(actor: PublicStaffUser, id: string) {
+    return this.transitionPayment(actor, id, 'CASHIER_VERIFIED', 'ADMIN_APPROVED', 'adminApprovedById', 'payment.admin_approved');
+  }
+  approvePaymentByOwner(actor: PublicStaffUser, id: string) {
+    return this.transitionPayment(actor, id, 'ADMIN_APPROVED', 'CONFIRMED', 'ownerApprovedById', 'payment.owner_approved');
+  }
+  rejectPayment(actor: PublicStaffUser, id: string, reason: string): { ok: true; payment: PaymentRequest } | { ok: false; error: string } {
+    const p = this.paymentRequests.find((x) => x.id === id);
+    if (!p) return { ok: false, error: 'Paiement introuvable.' };
+    if (!actor.storeIds.includes(p.storeId) && actor.role !== 'SUPERADMIN') return { ok: false, error: 'Accès refusé.' };
+    if (p.status === 'CONFIRMED' || p.status === 'REJECTED') return { ok: false, error: 'Paiement déjà finalisé.' };
+    if (!reason.trim()) return { ok: false, error: 'Motif requis.' };
+    p.status = 'REJECTED';
+    p.rejectedById = actor.id;
+    p.rejectReason = reason.trim().slice(0, 300);
+    p.updatedAt = new Date().toISOString();
+    p.history = [...(p.history ?? []), { step: 'REJECTED', actorId: actor.id, actorName: actor.name, at: p.updatedAt }];
+    this.addAudit({ entityType: 'payment', entityId: p.id, action: 'payment.rejected', actorId: actor.id, actorName: actor.name, storeId: p.storeId, summary: `Rejet paiement ${p.id}: ${p.rejectReason}` });
+    this.save();
+    return { ok: true, payment: clone(p) };
+  }
+
+  // =========================================================================
+  // LIVRAISON — suivi temps réel (livreur → client)
+  // =========================================================================
+  private haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+    const R = 6371;
+    const dLat = ((bLat - aLat) * Math.PI) / 180;
+    const dLng = ((bLng - aLng) * Math.PI) / 180;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s)) * 10) / 10;
+  }
+
+  createDelivery(actor: PublicStaffUser, input: { orderId: string; livreurId: string }): { ok: true; delivery: Delivery } | { ok: false; error: string } {
+    const order = this.orders.find((o) => o.id === input.orderId);
+    if (!order) return { ok: false, error: 'Commande introuvable.' };
+    const livreur = this.staffUsers.find((u) => u.id === input.livreurId && u.role === 'LIVREUR');
+    if (!livreur) return { ok: false, error: 'Livreur introuvable.' };
+    const storeId = order.pickupStoreId ?? order.storeAllocations[0]?.storeId ?? '';
+    const now = new Date().toISOString();
+    const delivery: Delivery = {
+      id: `dlv-${crypto.randomUUID().slice(0, 8)}`,
+      orderId: order.id,
+      storeId,
+      livreurId: livreur.id,
+      livreurName: livreur.name,
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.deliveries.push(delivery);
+    this.addAudit({ entityType: 'order', entityId: order.id, action: 'delivery.created', actorId: actor.id, actorName: actor.name, storeId: storeId || null, summary: `Livraison assignée à ${livreur.name}` });
+    this.save();
+    return { ok: true, delivery: clone(delivery) };
+  }
+
+  updateDeliveryLocation(actor: PublicStaffUser, id: string, lat: number, lng: number, etaMinutes?: number): { ok: true; delivery: Delivery } | { ok: false; error: string } {
+    const d = this.deliveries.find((x) => x.id === id);
+    if (!d) return { ok: false, error: 'Livraison introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && d.livreurId !== actor.id) return { ok: false, error: 'Accès refusé.' };
+    d.lat = lat;
+    d.lng = lng;
+    if (typeof etaMinutes === 'number' && etaMinutes >= 0) d.etaMinutes = Math.round(etaMinutes);
+    d.status = d.status === 'PENDING' ? 'IN_TRANSIT' : d.status;
+    d.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, delivery: clone(d) };
+  }
+
+  setDeliveryStatus(actor: PublicStaffUser, id: string, status: Delivery['status']): { ok: true; delivery: Delivery } | { ok: false; error: string } {
+    const d = this.deliveries.find((x) => x.id === id);
+    if (!d) return { ok: false, error: 'Livraison introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && d.livreurId !== actor.id) return { ok: false, error: 'Accès refusé.' };
+    d.status = status;
+    d.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, delivery: clone(d) };
+  }
+
+  listDeliveries(storeId?: string): Delivery[] {
+    return this.deliveries.filter((d) => !storeId || d.storeId === storeId).map((d) => clone(d));
+  }
+
+  listClientDeliveries(customerId: string): Delivery[] {
+    const orderIds = new Set(this.orders.filter((o) => o.customerId === customerId).map((o) => o.id));
+    return this.deliveries.filter((d) => orderIds.has(d.orderId)).map((d) => clone(d));
+  }
+
+  trackDelivery(customerId: string, orderId: string): { ok: true; delivery: Delivery; distanceKm: number | null } | { ok: false; error: string; status: number } {
+    const order = this.orders.find((o) => o.id === orderId && o.customerId === customerId);
+    if (!order) return { ok: false, error: 'Commande introuvable.', status: 404 };
+    const d = this.deliveries.find((x) => x.orderId === orderId);
+    if (!d) return { ok: false, error: 'Livraison non assignée.', status: 404 };
+    let distanceKm: number | null = null;
+    const store = this.stores.find((s) => s.id === d.storeId);
+    if (d.lat != null && d.lng != null && store?.lat != null && store?.lng != null) {
+      distanceKm = this.haversineKm(d.lat, d.lng, store.lat, store.lng);
+    }
+    return { ok: true, delivery: clone(d), distanceKm };
+  }
+
+  // Anti-brute-force (verrouillage temporaire par identité+IP)
+  isLoginLocked(key: string): boolean {
+    const e = this.loginAttempts.get(key);
+    return !!e?.lockedUntil && new Date(e.lockedUntil).getTime() > Date.now();
+  }
+  registerFailedLogin(key: string): void {
+    const e = this.loginAttempts.get(key) ?? { count: 0 };
+    e.count += 1;
+    if (e.count >= 5) e.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    this.loginAttempts.set(key, e);
+  }
+  clearLoginAttempts(key: string): void {
+    this.loginAttempts.delete(key);
+  }
+
+  createInvoice(input: { storeId: string; storeName: string; planLabel: string; amount: number; period: string; taxRate?: number }): SaaSInvoice {
+    const subtotal = Math.max(0, Math.round(input.amount));
+    const tax = Math.round(subtotal * (input.taxRate ?? 0));
+    const now = new Date();
+    const due = new Date(now);
+    due.setDate(due.getDate() + 15);
+    const invoice: SaaSInvoice = {
+      id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+      number: `FAC-${now.getFullYear()}-${String(this.saasInvoices.length + 1).padStart(4, '0')}`,
+      storeId: input.storeId,
+      storeName: input.storeName,
+      period: input.period,
+      lines: [{ label: `Abonnement ${input.planLabel}`, amount: subtotal }],
+      subtotal,
+      tax,
+      total: subtotal + tax,
+      currency: 'Ar',
+      status: 'EMISE',
+      issuedAt: now.toISOString(),
+      dueAt: due.toISOString(),
+    };
+    this.saasInvoices.push(invoice);
+    this.appendOutbox('invoice.issued.v1', { invoiceId: invoice.id, storeId: invoice.storeId, total: invoice.total });
+    this.save();
+    return clone(invoice);
+  }
+
+  listInvoices(storeId?: string): SaaSInvoice[] {
+    return this.saasInvoices
+      .filter((i) => !storeId || i.storeId === storeId)
+      .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))
+      .map((i) => clone(i));
+  }
+
+  getInvoice(id: string): SaaSInvoice | undefined {
+    const inv = this.saasInvoices.find((i) => i.id === id);
+    return inv ? clone(inv) : undefined;
+  }
+
+  payInvoice(
+    actor: PublicStaffUser,
+    invoiceId: string,
+    input: { amount: number; method?: string; reference?: string; idempotencyKey?: string },
+  ): { ok: true; payment: SaaSPayment; invoice: SaaSInvoice } | { ok: false; error: string } {
+    const inv = this.saasInvoices.find((i) => i.id === invoiceId);
+    if (!inv) return { ok: false, error: 'Facture introuvable.' };
+    if (inv.status === 'PAYEE') return { ok: false, error: 'Facture déjà soldée.' };
+    const key = input.idempotencyKey?.trim();
+    if (key) {
+      const existing = this.saasPayments.find((p) => p.idempotencyKey === key && p.invoiceId === invoiceId);
+      if (existing) return { ok: true, payment: clone(existing), invoice: clone(inv) };
+    }
+    const paid = this.saasPayments.filter((p) => p.invoiceId === invoiceId && p.status === 'CONFIRME').reduce((s, p) => s + p.amount, 0);
+    const due = inv.total - paid;
+    const amount = Math.min(Math.max(0, Math.round(input.amount)), due);
+    if (amount <= 0) return { ok: false, error: 'Montant invalide.' };
+    const payment: SaaSPayment = {
+      id: `pay-${crypto.randomUUID().slice(0, 8)}`,
+      invoiceId,
+      storeId: inv.storeId,
+      amount,
+      currency: inv.currency,
+      method: (input.method ?? 'manual').slice(0, 40),
+      reference: (input.reference ?? `REF-${crypto.randomUUID().slice(0, 6)}`).slice(0, 80),
+      status: 'CONFIRME',
+      idempotencyKey: key,
+      createdAt: new Date().toISOString(),
+    };
+    this.saasPayments.push(payment);
+    const newPaid = paid + amount;
+    inv.status = newPaid >= inv.total ? 'PAYEE' : 'PARTIELLEMENT_PAYEE';
+    this.addAudit({ entityType: 'payment', entityId: payment.id, action: 'subscription.payment.confirmed', actorId: actor.id, actorName: actor.name, storeId: inv.storeId, summary: `Paiement ${amount} Ar facture ${inv.number}` });
+    this.appendOutbox('payment.confirmed.v1', { paymentId: payment.id, invoiceId, amount });
+    this.save();
+    return { ok: true, payment: clone(payment), invoice: clone(inv) };
+  }
+
+  addCreditNote(actor: PublicStaffUser, invoiceId: string, amount: number, reason: string): { ok: true; credit: CreditNote } | { ok: false; error: string } {
+    const inv = this.saasInvoices.find((i) => i.id === invoiceId);
+    if (!inv) return { ok: false, error: 'Facture introuvable.' };
+    const value = Math.max(0, Math.round(amount));
+    if (value <= 0 || value > inv.total) return { ok: false, error: 'Montant d’avoir invalide.' };
+    if (!reason.trim()) return { ok: false, error: 'Motif requis.' };
+    const credit: CreditNote = { id: `cn-${crypto.randomUUID().slice(0, 8)}`, invoiceId, storeId: inv.storeId, amount: value, reason: reason.trim().slice(0, 300), createdAt: new Date().toISOString() };
+    this.creditNotes.push(credit);
+    inv.status = 'ANNULEE_PAR_AVOIR';
+    this.addAudit({ entityType: 'payment', entityId: credit.id, action: 'subscription.credit_note.created', actorId: actor.id, actorName: actor.name, storeId: inv.storeId, summary: `Avoir ${value} Ar facture ${inv.number} — ${reason}` });
+    this.appendOutbox('credit_note.created.v1', { creditId: credit.id, invoiceId, amount: value });
+    this.save();
+    return { ok: true, credit: clone(credit) };
+  }
+
+  listPayments(storeId?: string): SaaSPayment[] {
+    return this.saasPayments.filter((p) => !storeId || p.storeId === storeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => clone(p));
+  }
+
+  listCreditNotes(storeId?: string): CreditNote[] {
+    return this.creditNotes.filter((c) => !storeId || c.storeId === storeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((c) => clone(c));
+  }
+
+  listPromotions(): Promotion[] {
+    return this.promotions.map((p) => clone(p));
+  }
+
+  upsertPromotion(actor: PublicStaffUser, input: { code: string; percent: number; active?: boolean; expiresAt?: string }): { ok: true; promotion: Promotion } | { ok: false; error: string } {
+    const code = input.code.trim().toUpperCase().slice(0, 30);
+    if (!code) return { ok: false, error: 'Code requis.' };
+    const percent = Math.min(100, Math.max(0, Math.round(input.percent)));
+    let promo = this.promotions.find((p) => p.code === code);
+    if (promo) {
+      promo.percent = percent;
+      promo.active = input.active ?? promo.active;
+      promo.expiresAt = input.expiresAt;
+    } else {
+      promo = { id: `promo-${crypto.randomUUID().slice(0, 8)}`, code, percent, active: input.active ?? true, expiresAt: input.expiresAt, createdAt: new Date().toISOString() };
+      this.promotions.push(promo);
+    }
+    this.addAudit({ entityType: 'promotion', entityId: promo.id, action: 'subscription.promotion.upserted', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Promotion ${code} -${percent}%` });
+    this.save();
+    return { ok: true, promotion: clone(promo) };
+  }
+
+  consolidatedInvoices(exploitantId: string): { exploitantId: string; boutiques: string[]; invoices: SaaSInvoice[]; total: number } {
+    const exploitant = this.exploitants.find((e) => e.id === exploitantId);
+    const storeIds = exploitant ? this.stores.filter((s) => s.organizationId === exploitantId).map((s) => s.id) : [];
+    const invoices = this.saasInvoices.filter((i) => storeIds.includes(i.storeId));
+    return { exploitantId, boutiques: storeIds, invoices: invoices.map((i) => clone(i)), total: invoices.reduce((s, i) => s + i.total, 0) };
+  }
+
+  // M03 — Webhook signé HMAC + inbox anti-rejeu
+  handleBillingWebhook(
+    provider: string,
+    eventId: string,
+    signature: string,
+    rawBody: string,
+    secret: string,
+  ): { ok: true; duplicate?: boolean; invoice?: SaaSInvoice } | { ok: false; error: string } {
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signature || '');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return { ok: false, error: 'Signature invalide.' };
+    }
+    if (this.billingInbox.some((e) => e.provider === provider && e.eventId === eventId)) {
+      return { ok: true, duplicate: true };
+    }
+    let payload: { invoiceId?: string; amount?: number; reference?: string };
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return { ok: false, error: 'Payload invalide.' };
+    }
+    const invoiceId = String(payload.invoiceId ?? '');
+    const amount = Number(payload.amount ?? 0);
+    const actor = this.staffUsers.find((u) => u.role === 'SUPERADMIN' && u.active);
+    if (!actor || !invoiceId || amount <= 0) {
+      this.billingInbox.push({ id: `inbox-${crypto.randomUUID().slice(0, 8)}`, provider, eventId, payloadHash: this.hashToken(rawBody), status: 'IGNORED', createdAt: new Date().toISOString() });
+      this.save();
+      return { ok: false, error: 'Événement ignoré.' };
+    }
+    const pub = sanitizeUser(actor);
+    const result = this.payInvoice(pub, invoiceId, { amount, method: provider, reference: payload.reference ?? eventId, idempotencyKey: `${provider}:${eventId}` });
+    this.billingInbox.push({ id: `inbox-${crypto.randomUUID().slice(0, 8)}`, provider, eventId, payloadHash: this.hashToken(rawBody), status: 'PROCESSED', createdAt: new Date().toISOString() });
+    if (this.billingInbox.length > 2000) this.billingInbox.splice(0, this.billingInbox.length - 2000);
+    this.save();
+    if (!result.ok) return { ok: false, error: result.error };
+    return { ok: true, invoice: result.invoice };
+  }
+
+  // M05 — Import / export personnel
+  importPersonnel(
+    actor: PublicStaffUser,
+    rows: Array<{ name?: string; email?: string; role?: string }>,
+    commit: boolean,
+  ): { ok: true; valid: number; errors: string[]; created: number } {
+    const errors: string[] = [];
+    let valid = 0;
+    let created = 0;
+    const validRoles = ['ADMIN', 'MANAGER', 'CASHIER', 'STOCK_KEEPER', 'ACCOUNTANT', 'SELLER', 'SUPPORT'];
+    rows.forEach((r, idx) => {
+      const email = (r.email ?? '').trim().toLowerCase();
+      if (!r.name?.trim() || !email.includes('@')) {
+        errors.push(`Ligne ${idx + 1}: nom/email invalide.`);
+        return;
+      }
+      if (this.staffUsers.some((u) => u.email.toLowerCase() === email)) {
+        errors.push(`Ligne ${idx + 1}: email déjà utilisé.`);
+        return;
+      }
+      valid += 1;
+      if (commit) {
+        const role = validRoles.includes(r.role ?? '') ? (r.role as StaffRole) : 'CASHIER';
+        this.staffUsers.push({
+          id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+          name: r.name!.trim().slice(0, 120),
+          email,
+          role,
+          storeIds: actor.storeIds.slice(0, 1),
+          permissions: ROLE_PERMISSIONS[role],
+          active: true,
+          passwordHash: hashPassword(crypto.randomUUID()),
+        });
+        created += 1;
+      }
+    });
+    if (commit && created > 0) {
+      this.addAudit({ entityType: 'user', entityId: actor.id, action: 'personnel.import', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Import personnel: ${created} créé(s)` });
+      this.save();
+    }
+    return { ok: true, valid, errors, created };
+  }
+
+  exportPersonnel(storeId?: string): Array<{ name: string; email: string; role: string; active: boolean }> {
+    return this.staffUsers
+      .filter((u) => !storeId || u.storeIds.includes(storeId))
+      .map((u) => ({ name: u.name, email: u.email, role: u.role, active: u.active }));
   }
 
   upsertSubscription(
@@ -2514,10 +5979,15 @@ this.posSessions = loaded.posSessions;
     input: {
       id?: string;
       storeId: string;
-      plan: 'starter' | 'pro' | 'enterprise';
+      plan: SubscriptionPlan;
       monthlyFee?: number;
-      status: 'active' | 'past_due' | 'suspended';
-      renewalDate: string;
+      annualFee?: number;
+      status?: SubscriptionStatus;
+      renewalDate?: string;
+      trialEndsAt?: string;
+      quotaUsers?: number;
+      quotaProducts?: number | null;
+      quotaSales?: number | null;
       billingNote?: string;
     },
   ): { ok: true; subscription: SubscriptionRecord } | { ok: false; error: string } {
@@ -2526,11 +5996,18 @@ this.posSessions = loaded.posSessions;
     }
     const store = this.stores.find((s) => s.id === String(input.storeId ?? '').trim());
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
-    const planPrices = { starter: 75000, pro: 150000, enterprise: 320000 };
-    const plan = input.plan === 'starter' || input.plan === 'pro' || input.plan === 'enterprise' ? input.plan : 'starter';
-    const monthlyFee = Math.max(0, Math.round(Number(input.monthlyFee ?? planPrices[plan])));
-    const status = input.status === 'past_due' || input.status === 'suspended' ? input.status : 'active';
+    const catalog = getSubscriptionPlanCatalog(input.plan);
+    const plan = VALID_SUBSCRIPTION_PLANS.includes(input.plan) ? input.plan : 'trial';
+    const monthlyFee = Math.max(0, Math.round(Number(input.monthlyFee ?? catalog?.monthlyFee ?? 0)));
+    const annualFee = Math.max(0, Math.round(Number(input.annualFee ?? catalog?.annualFee ?? 0)));
+    const status =
+      input.status && VALID_SUBSCRIPTION_STATUSES.includes(input.status)
+        ? input.status
+        : plan === 'trial'
+          ? 'trial'
+          : 'active';
     const renewalDate = String(input.renewalDate ?? '').trim() || new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
+    const trialEndsAt = input.trialEndsAt ?? (plan === 'trial' ? new Date(Date.now() + 30 * 86400 * 1000).toISOString() : undefined);
     const now = new Date().toISOString();
 
     if (input.id) {
@@ -2540,8 +6017,13 @@ this.posSessions = loaded.posSessions;
       existing.storeName = store.name;
       existing.plan = plan;
       existing.monthlyFee = monthlyFee;
+      existing.annualFee = annualFee;
       existing.status = status;
       existing.renewalDate = renewalDate;
+      existing.trialEndsAt = trialEndsAt;
+      existing.quotaUsers = input.quotaUsers ?? catalog?.quotaUsers ?? 0;
+      existing.quotaProducts = input.quotaProducts ?? catalog?.quotaProducts ?? null;
+      existing.quotaSales = input.quotaSales ?? catalog?.quotaSales ?? null;
       existing.billingNote = input.billingNote ? String(input.billingNote).trim().slice(0, 240) : undefined;
       existing.updatedAt = now;
       this.addAudit({
@@ -2567,8 +6049,13 @@ this.posSessions = loaded.posSessions;
       storeName: store.name,
       plan,
       monthlyFee,
+      annualFee,
       status,
       renewalDate,
+      trialEndsAt,
+      quotaUsers: input.quotaUsers ?? catalog?.quotaUsers ?? 0,
+      quotaProducts: input.quotaProducts ?? catalog?.quotaProducts ?? null,
+      quotaSales: input.quotaSales ?? catalog?.quotaSales ?? null,
       billingNote: input.billingNote ? String(input.billingNote).trim().slice(0, 240) : undefined,
       createdAt: now,
       updatedAt: now,
@@ -3589,6 +7076,9 @@ this.posSessions = loaded.posSessions;
     actor: PublicStaffUser,
     raw: Record<string, unknown>,
   ): { ok: true; promotion: PromoCampaign } | { ok: false; error: string } {
+    if (actor.role === 'SUPERADMIN') {
+      return { ok: false, error: 'Le superadmin ne modifie pas le calendrier promotionnel des boutiques (lecture seule).' };
+    }
     const title = String(raw.title ?? '').trim().slice(0, 140);
     if (title.length < 3) {
       return { ok: false, error: 'Le titre de la campagne doit contenir au moins 3 caractères.' };
@@ -3606,13 +7096,11 @@ this.posSessions = loaded.posSessions;
       : [];
 
     let storeIds = requestedStores;
-    if (actor.role !== 'SUPERADMIN') {
-      if (storeIds.length === 0) {
-        storeIds = [...actor.storeIds];
-      }
-      if (storeIds.length === 0 || !storeIds.every((sid) => canAccessStore(actor, sid))) {
-        return { ok: false, error: 'Périmètre boutique non autorisé pour cette campagne.' };
-      }
+    if (storeIds.length === 0) {
+      storeIds = [...actor.storeIds];
+    }
+    if (storeIds.length === 0 || !storeIds.every((sid) => canAccessStore(actor, sid))) {
+      return { ok: false, error: 'Périmètre boutique non autorisé pour cette campagne.' };
     }
 
     const validChannels: ('all' | ChannelType)[] = ['all', 'marketplace', 'pos', 'web', 'mobile'];
@@ -3668,16 +7156,17 @@ this.posSessions = loaded.posSessions;
     id: string,
     raw: Record<string, unknown>,
   ): { ok: true; promotion: PromoCampaign } | { ok: false; status: number; error: string } {
+    if (actor.role === 'SUPERADMIN') {
+      return { ok: false, status: 403, error: 'Le superadmin ne modifie pas le calendrier promotionnel des boutiques (lecture seule).' };
+    }
     const idx = this.promoCampaigns.findIndex((p) => p.id === id);
     if (idx === -1) {
       return { ok: false, status: 404, error: 'Campagne ou vente flash introuvable.' };
     }
     const curr = this.promoCampaigns[idx];
 
-    if (actor.role !== 'SUPERADMIN') {
-      if (curr.storeIds.length === 0 || !curr.storeIds.every((sid) => canAccessStore(actor, sid))) {
-        return { ok: false, status: 403, error: 'Vous ne pouvez modifier que les promotions de vos boutiques.' };
-      }
+    if (curr.storeIds.length === 0 || !curr.storeIds.every((sid) => canAccessStore(actor, sid))) {
+      return { ok: false, status: 403, error: 'Vous ne pouvez modifier que les promotions de vos boutiques.' };
     }
 
     const nextTitle = raw.title !== undefined ? String(raw.title).trim().slice(0, 140) : curr.title;
@@ -3695,10 +7184,8 @@ this.posSessions = loaded.posSessions;
     let nextStoreIds = curr.storeIds;
     if (Array.isArray(raw.storeIds)) {
       const candidate = Array.from(new Set(raw.storeIds.map(String).filter(Boolean)));
-      if (actor.role !== 'SUPERADMIN') {
-        if (candidate.length === 0 || !candidate.every((sid) => canAccessStore(actor, sid))) {
-          return { ok: false, status: 403, error: 'Périmètre boutique non autorisé.' };
-        }
+      if (candidate.length === 0 || !candidate.every((sid) => canAccessStore(actor, sid))) {
+        return { ok: false, status: 403, error: 'Périmètre boutique non autorisé.' };
       }
       nextStoreIds = candidate;
     }
@@ -3768,15 +7255,16 @@ this.posSessions = loaded.posSessions;
     actor: PublicStaffUser,
     id: string,
   ): { ok: true } | { ok: false; status: number; error: string } {
+    if (actor.role === 'SUPERADMIN') {
+      return { ok: false, status: 403, error: 'Le superadmin ne modifie pas le calendrier promotionnel des boutiques (lecture seule).' };
+    }
     const idx = this.promoCampaigns.findIndex((p) => p.id === id);
     if (idx === -1) {
       return { ok: false, status: 404, error: 'Campagne ou vente flash introuvable.' };
     }
     const curr = this.promoCampaigns[idx];
-    if (actor.role !== 'SUPERADMIN') {
-      if (curr.storeIds.length === 0 || !curr.storeIds.every((sid) => canAccessStore(actor, sid))) {
-        return { ok: false, status: 403, error: 'Vous ne pouvez supprimer que les promotions de vos boutiques.' };
-      }
+    if (curr.storeIds.length === 0 || !curr.storeIds.every((sid) => canAccessStore(actor, sid))) {
+      return { ok: false, status: 403, error: 'Vous ne pouvez supprimer que les promotions de vos boutiques.' };
     }
     this.promoCampaigns.splice(idx, 1);
     this.addAudit({
