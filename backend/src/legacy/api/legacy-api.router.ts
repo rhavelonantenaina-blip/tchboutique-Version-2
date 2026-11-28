@@ -2923,6 +2923,49 @@ export function createApiRouter() {
     res.json({ delivery: r.delivery });
   });
 
+  // M01/M03 — Auto-service boutique : infos + moyens de paiement (admin ou superadmin)
+  router.get('/boutiques/:boutiqueId/info', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? String(req.params.boutiqueId) : req.staffUser!.storeIds[0];
+    const store = dbStore.getBoutique(storeId);
+    if (!store) { res.status(404).json({ error: 'Boutique introuvable.' }); return; }
+    res.json({ store, methods: dbStore.listPaymentMethods(storeId) });
+  });
+
+  router.patch('/boutiques/:boutiqueId/info', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const r = dbStore.updateStoreInfo(req.staffUser!, String(req.params.boutiqueId), req.body ?? {});
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ store: r.store });
+  });
+
+  router.get('/boutiques/:boutiqueId/payment-methods', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? String(req.params.boutiqueId) : req.staffUser!.storeIds[0];
+    if (!storeId) { res.status(403).json({ error: 'Accès refusé.' }); return; }
+    res.json({ methods: dbStore.listPaymentMethods(storeId) });
+  });
+
+  router.post('/boutiques/:boutiqueId/payment-methods', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const method = String(req.body?.method ?? 'mobile_money');
+    if (!['cash', 'card', 'mobile_money', 'credit'].includes(method)) {
+      res.status(400).json({ error: 'Méthode invalide.' });
+      return;
+    }
+    const r = dbStore.upsertPaymentMethod(req.staffUser!, String(req.params.boutiqueId), {
+      method: method as never,
+      accountIdentifier: String(req.body?.accountIdentifier ?? ''),
+      label: req.body?.label ? String(req.body.label) : undefined,
+      accountHolderName: req.body?.accountHolderName ? String(req.body.accountHolderName) : undefined,
+      active: req.body?.active !== false,
+    });
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.status(201).json({ method: r.method });
+  });
+
+  router.delete('/boutiques/:boutiqueId/payment-methods/:method', staffAuthGuard, (req: AuthenticatedRequest, res) => {
+    const r = dbStore.deletePaymentMethod(req.staffUser!, String(req.params.boutiqueId), String(req.params.method));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ ok: true });
+  });
+
   // M14 — Revue des paiements (boutique)
   router.get('/boutiques/:boutiqueId/payment-reviews', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
     const storeId = req.staffUser!.role === 'SUPERADMIN' ? String(req.params.boutiqueId) : req.staffUser!.storeIds[0];
@@ -2971,7 +3014,7 @@ export function createApiRouter() {
       orderId: req.body?.orderId ? String(req.body.orderId) : undefined,
       customerId: account.customerId,
       amount: Number(req.body?.amount ?? 0),
-      method: method as 'MVOLA',
+      method: method as never,
       reference: String(req.body?.reference ?? ''),
       smsProof: req.body?.smsProof ? String(req.body.smsProof) : undefined,
       payerPhone: req.body?.payerPhone ? String(req.body.payerPhone) : undefined,

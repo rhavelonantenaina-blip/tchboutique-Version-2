@@ -5163,6 +5163,61 @@ this.posSessions = loaded.posSessions;
   // M01 — Superadmin & boutiques (administration centrale)
   // =========================================================================
 
+  // M01/M03 — Auto-service boutique (infos + moyens de paiement)
+  updateStoreInfo(actor: PublicStaffUser, storeId: string, patch: { name?: string; phone?: string; address?: string; description?: string }): { ok: true; store: Store } | { ok: false; error: string } {
+    const store = this.stores.find((s) => s.id === storeId);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(storeId)) return { ok: false, error: 'Accès refusé.' };
+    if (patch.name !== undefined) store.name = String(patch.name).trim().slice(0, 180) || store.name;
+    if (patch.phone !== undefined) store.phone = String(patch.phone).trim().slice(0, 40) || undefined;
+    if (patch.address !== undefined) store.address = String(patch.address).trim().slice(0, 240) || undefined;
+    if (patch.description !== undefined) store.description = String(patch.description).slice(0, 600);
+    this.addAudit({ entityType: 'store', entityId: store.id, action: 'boutique.info.updated', actorId: actor.id, actorName: actor.name, storeId: store.id, summary: `Mise à jour infos boutique ${store.name}` });
+    this.save();
+    return { ok: true, store: clone(store) };
+  }
+
+  listPaymentMethods(storeId: string): PaymentDestination[] {
+    return this.paymentDestinations.filter((d) => d.storeId === storeId).map((d) => clone(d));
+  }
+
+  upsertPaymentMethod(actor: PublicStaffUser, storeId: string, input: { method: PaymentMethod; accountIdentifier: string; label?: string; accountHolderName?: string; active?: boolean }): { ok: true; method: PaymentDestination } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(storeId)) return { ok: false, error: 'Accès refusé.' };
+    if (!input.accountIdentifier?.trim()) return { ok: false, error: 'Numéro/compte requis.' };
+    let dest = this.paymentDestinations.find((d) => d.storeId === storeId && d.method === input.method);
+    const now = new Date().toISOString();
+    if (dest) {
+      dest.accountIdentifier = input.accountIdentifier.trim().slice(0, 80);
+      dest.label = input.label?.slice(0, 80) || dest.label;
+      dest.accountHolderName = input.accountHolderName?.slice(0, 120) || dest.accountHolderName;
+      dest.active = input.active !== false;
+      dest.updatedAt = now;
+    } else {
+      dest = {
+        id: `pd-${crypto.randomUUID().slice(0, 8)}`,
+        storeId,
+        method: input.method,
+        label: input.label?.slice(0, 80) || input.method,
+        accountIdentifier: input.accountIdentifier.trim().slice(0, 80),
+        accountHolderName: input.accountHolderName?.slice(0, 120),
+        active: input.active !== false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.paymentDestinations.push(dest);
+    }
+    this.addAudit({ entityType: 'store', entityId: storeId, action: 'boutique.payment_method.updated', actorId: actor.id, actorName: actor.name, storeId, summary: `Moyen de paiement ${input.method} mis à jour` });
+    this.save();
+    return { ok: true, method: clone(dest) };
+  }
+
+  deletePaymentMethod(actor: PublicStaffUser, storeId: string, method: string): { ok: true } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(storeId)) return { ok: false, error: 'Accès refusé.' };
+    this.paymentDestinations = this.paymentDestinations.filter((d) => !(d.storeId === storeId && d.method === method));
+    this.save();
+    return { ok: true };
+  }
+
   listBoutiques(filter?: { search?: string; lifecycle?: string; organizationId?: string }): Store[] {
     let list = this.stores.slice();
     if (filter?.organizationId) list = list.filter((s) => s.organizationId === filter.organizationId);

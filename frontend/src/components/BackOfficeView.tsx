@@ -87,6 +87,7 @@ import { MonAbonnementView } from './MonAbonnementView.tsx';
 import { FacturationView } from './FacturationView.tsx';
 import { PersonnelView } from './PersonnelView.tsx';
 import { MediaView } from './MediaView.tsx';
+import { MaBoutiqueView } from './MaBoutiqueView.tsx';
 import './dashboard-design.css';
 
 interface BackOfficeViewProps {
@@ -122,6 +123,7 @@ type ModuleId =
   | 'boutiques'
   | 'lifecycle'
   | 'abonnement'
+  | 'maboutique'
   | 'facturation'
   | 'personnel'
   | 'medias'
@@ -250,6 +252,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
     }
     if (staffUser.role === 'ADMIN' && staffUser.storeIds.length > 0) {
+      items.push({ id: 'maboutique', label: 'Ma boutique', icon: StoreIcon });
       items.push({ id: 'abonnement', label: 'Mon abonnement', icon: CreditCard });
       items.push({ id: 'facturation', label: 'Facturation', icon: Receipt });
     }
@@ -558,6 +561,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
 
             {activeModule === 'facturation' && (
               <FacturationView staffUser={staffUser} />
+            )}
+
+            {activeModule === 'maboutique' && (
+              <MaBoutiqueView staffUser={staffUser} />
             )}
 
             {activeModule === 'abonnement' && (
