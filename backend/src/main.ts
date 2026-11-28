@@ -5,7 +5,6 @@ import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { createServer as createViteServer } from 'vite';
 import { AppModule } from './app.module.ts';
 import { explicitCors, securityHeaders } from './legacy/security/security.ts';
 import { LegacyApiAdapter } from './modules/legacy/legacy-api.adapter.ts';
@@ -46,6 +45,7 @@ async function configureFrontend(application: NestExpressApplication): Promise<v
   const frontendDirectory = path.resolve(process.cwd(), 'frontend');
 
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       root: frontendDirectory,
       configFile: path.join(frontendDirectory, 'vite.config.ts'),

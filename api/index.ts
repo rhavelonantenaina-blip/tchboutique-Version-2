@@ -23,6 +23,11 @@ async function getApp() {
 }
 
 export default async function handler(req: import('express').Request, res: import('express').Response) {
-  const app = await getApp();
-  return app(req, res);
+  try {
+    const app = await getApp();
+    return app(req, res);
+  } catch (err) {
+    console.error('[api] init error', err);
+    res.status(500).json({ error: 'Service indisponible.' });
+  }
 }
