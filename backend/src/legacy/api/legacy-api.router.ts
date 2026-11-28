@@ -2965,6 +2965,16 @@ export function createApiRouter() {
     res.json(dbStore.platformDashboard());
   });
 
+  // M10 — Régénérer les images du catalogue (démo)
+  router.post('/platform/images/regenerate', staffAuthGuard, requirePermissions('stores.manage'), (_req, res) => {
+    res.json({ ok: true, count: dbStore.regenerateCatalogImages() });
+  });
+
+  // M10 — Reset ciblé du catalogue (boutiques conservées)
+  router.post('/platform/catalog/reset', staffAuthGuard, requirePermissions('stores.manage'), (_req, res) => {
+    res.json({ ok: true, ...dbStore.resetCatalog() });
+  });
+
   router.get('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const lifecycle = typeof req.query.lifecycle === 'string' ? req.query.lifecycle : undefined;

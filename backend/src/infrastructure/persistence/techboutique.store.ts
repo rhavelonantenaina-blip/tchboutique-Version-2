@@ -365,8 +365,12 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     } else {
       const seedMode = (process.env.SEED_MODE ?? 'mock').toLowerCase();
       if (seedMode === 'real' || seedMode === 'none') {
-        // Production : pas de données de démonstration. Uniquement le Superadmin.
+        // Production : pas de données de démonstration. Superadmin + vraies boutiques.
         this.seedSuperadminOnly();
+        if (seedMode === 'real') {
+          this.seedRealBoutiques();
+          this.seedRealCatalog();
+        }
       } else {
         this.seedStaffUsers();
         this.seedCustomersAndOrders();
@@ -376,6 +380,79 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         this.seedPromoCampaigns();
       }
       this.save();
+    }
+    this.ensureCatalogImages();
+  }
+
+  // M10 — Images catalogue par catégorie (fallback déterministe)
+  ensureCatalogImages(): void {
+    const byCat: Record<string, string> = {
+      informatique: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70',
+      telephone: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=600&q=70',
+      mode: 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&q=70',
+      reseau: 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?w=600&q=70',
+      maison: 'https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=600&q=70',
+      beaute: 'https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=600&q=70',
+      sport: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=600&q=70',
+    };
+    let changed = false;
+    const forceVariety = (process.env.SEED_MODE ?? 'mock').toLowerCase() !== 'real';
+    for (const p of this.products) {
+      if (p.images?.length && !forceVariety) continue;
+      const cat = this.categories.find((c) => c.id === p.categoryId);
+      const slug = (cat?.slug ?? '').toLowerCase();
+      const key = Object.keys(byCat).find((k) => slug.includes(k));
+      // En mode démo, chaque article reçoit une image unique (picsum déterministe)
+      // pour un rendu attractif ; en mode réel, on ne remplit que les vides.
+      const url = forceVariety
+        ? `https://picsum.photos/seed/${encodeURIComponent(p.id)}/600/400`
+        : key
+          ? byCat[key]
+          : `https://picsum.photos/seed/${encodeURIComponent(p.id)}/600/400`;
+      p.images = [url];
+      changed = true;
+    }
+    if (changed) this.save();
+  }
+
+  // M10 — Régénération forcée des images (démo) : une image unique par article
+  regenerateCatalogImages(): number {
+    for (const p of this.products) {
+      p.images = [`https://picsum.photos/seed/${encodeURIComponent(p.id + (p.images?.[0] ? 'v2' : ''))}/600/400`];
+    }
+    this.save();
+    return this.products.length;
+  }
+
+  // M01 — Seed des vraies boutiques (production, sans démo)
+  private seedRealBoutiques(): void {
+    const now = new Date().toISOString();
+    const real: Array<{ name: string; city: string; phone: string; address: string; description: string; slug: string }> = [
+      { name: 'ModaStyle Fianarantsoa', city: 'Fianarantsoa', phone: '034 73 777 66', address: 'Anjoma Center, Box 12, Fianarantsoa', description: 'Vêtements, chaussures, sacs et accessoires de mode pour hommes, femmes et enfants.', slug: 'modastyle-fianarantsoa' },
+      { name: 'Urban Shoes Analakely', city: 'Antananarivo', phone: '034 00 000 02', address: 'Rue de France, Analakely, Antananarivo', description: 'Baskets, chaussures de ville, sandales et accessoires tendance.', slug: 'urban-shoes-analakely' },
+      { name: 'TechNova Informatique', city: 'Fianarantsoa', phone: '034 00 000 03', address: 'Rue du Commerce, Anjoma, Fianarantsoa', description: 'Ordinateurs, imprimantes, claviers, souris, accessoires informatiques et bureautiques.', slug: 'technova-informatique' },
+      { name: 'InfoConnect Tana', city: 'Antananarivo', phone: '034 00 000 04', address: 'Avenue de l’Indépendance, Analakely, Antananarivo', description: 'Routeurs Wi-Fi, équipements réseau, caméras IP, câbles et accessoires.', slug: 'infoconnect-tana' },
+      { name: 'DigiMedia Store', city: 'Fianarantsoa', phone: '034 00 000 05', address: 'Ambalapaiso, Fianarantsoa', description: 'Livres PDF, ebooks, guides pratiques, supports de formation et documents numériques.', slug: 'digimedia-store' },
+      { name: 'MediaLearn Digital', city: 'Antananarivo', phone: '034 00 000 06', address: 'Ankorondrano, Antananarivo', description: 'Formations vidéo, cours audio, tutoriels, contenus éducatifs et multimédias.', slug: 'medialearn-digital' },
+    ];
+    for (const r of real) {
+      if (this.stores.some((s) => s.slug === r.slug)) continue;
+      this.stores.push({
+        id: `store-${crypto.randomUUID().slice(0, 8)}`,
+        slug: r.slug,
+        name: r.name,
+        city: r.city,
+        specialty: '',
+        description: r.description,
+        status: 'active',
+        image: '',
+        subscriptionPlan: 'essentiel',
+        published: true,
+        address: r.address,
+        phone: r.phone,
+        lifecycle: 'ACTIVE',
+        createdAt: now,
+      });
     }
   }
 
@@ -392,6 +469,91 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       active: true,
       passwordHash: hashPassword(process.env.SEED_SUPERADMIN_PASSWORD ?? crypto.randomUUID() + crypto.randomUUID()),
     });
+  }
+
+  // M10 — Reset ciblé du catalogue (boutiques conservées)
+  resetCatalog(): { categories: number; products: number } {
+    const products = this.products.length;
+    const categories = this.categories.length;
+    this.products = [];
+    this.variants = [];
+    this.stock = [];
+    this.offers = [];
+    this.stockMovements = [];
+    this.stockReservations = [];
+    this.categories = [];
+    this.bumpVersion();
+    this.save();
+    return { categories, products };
+  }
+
+  // M10 — Catalogue réel initial (quelques catégories + produits par boutique)
+  seedRealCatalog(): void {
+    if (this.products.length > 0) return;
+    const now = new Date().toISOString();
+    const cat = (name: string, slug: string, parentId: string | null = null): Category => ({
+      id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+      code: slug,
+      slug,
+      name,
+      parentId,
+      level: parentId ? 1 : 0,
+      status: 'active',
+      order: this.categories.length,
+      description: '',
+      seoTitle: '',
+      seoDescription: '',
+      metaTitle: '',
+      metaDescription: '',
+      bannerUrl: '',
+      showInMenu: true,
+      showOnHome: false,
+      channels: [],
+      attributes: [],
+    });
+    const mode = cat('Mode', 'mode');
+    const chaussures = cat('Chaussures', 'chaussures', mode.id);
+    const info = cat('Informatique', 'informatique');
+    const reseau = cat('Réseau', 'reseau', info.id);
+    const ebooks = cat('Ebooks & PDF', 'ebooks');
+    const formations = cat('Formations', 'formations');
+    this.categories.push(mode, chaussures, info, reseau, ebooks, formations);
+
+    const storeBySlug = (slug: string) => this.stores.find((s) => s.slug === slug);
+    const make = (storeSlug: string, name: string, categoryId: string, price: number, brand: string, image: string) => {
+      const store = storeBySlug(storeSlug);
+      if (!store) return;
+      this.products.push({
+        id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+        storeId: store.id,
+        name,
+        slug: `${storeSlug}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        brand,
+        categoryId,
+        description: name,
+        price,
+        promoPrice: undefined,
+        costPrice: Math.round(price * 0.6),
+        images: [image],
+        attributes: {},
+        status: 'active',
+        stockStatus: 'in_stock',
+        createdAt: now,
+        updatedAt: now,
+      } as unknown as Product);
+    };
+    make('modastyle-fianarantsoa', 'T-shirt coton premium', mode.id, 15000, 'ModaStyle', 'https://picsum.photos/seed/tshirt/600/400');
+    make('modastyle-fianarantsoa', 'Sac à main cuir', mode.id, 45000, 'ModaStyle', 'https://picsum.photos/seed/sac/600/400');
+    make('urban-shoes-analakely', 'Baskets running', chaussures.id, 89000, 'Urban', 'https://picsum.photos/seed/baskets/600/400');
+    make('urban-shoes-analakely', 'Sandales été', chaussures.id, 25000, 'Urban', 'https://picsum.photos/seed/sandales/600/400');
+    make('technova-informatique', 'Ordinateur portable 14 pouces', info.id, 1200000, 'TechNova', 'https://picsum.photos/seed/laptop/600/400');
+    make('technova-informatique', 'Imprimante laser', info.id, 350000, 'TechNova', 'https://picsum.photos/seed/imprimante/600/400');
+    make('infoconnect-tana', 'Routeur Wi-Fi 6', reseau.id, 180000, 'InfoConnect', 'https://picsum.photos/seed/routeur/600/400');
+    make('infoconnect-tana', 'Caméra IP 1080p', reseau.id, 95000, 'InfoConnect', 'https://picsum.photos/seed/camera/600/400');
+    make('digimedia-store', 'Guide PDF Marketing', ebooks.id, 5000, 'DigiMedia', 'https://picsum.photos/seed/ebook/600/400');
+    make('medialearn-digital', 'Formation vidéo complète', formations.id, 75000, 'MediaLearn', 'https://picsum.photos/seed/formation/600/400');
+    this.bumpVersion();
+    this.save();
   }
 
   get databaseMode(): 'sqlite-memory' | 'sqlite-persistent' | 'sqlite+postgres' {
