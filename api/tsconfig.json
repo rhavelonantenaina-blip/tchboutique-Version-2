@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": [], "skipLibCheck": true },
+  "include": ["**/*.ts", "../backend/**/*.ts", "../shared/**/*.ts"],
+  "exclude": ["../frontend", "../node_modules"]
+}
