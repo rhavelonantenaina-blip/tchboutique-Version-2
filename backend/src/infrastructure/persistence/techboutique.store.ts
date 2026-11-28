@@ -111,6 +111,8 @@ import type {
   AccessDelegation,
   MediaAsset,
   PaymentRequest,
+  CheckoutGroup,
+  PaymentAttempt,
   Delivery,
   SubscriptionPlan,
   SubscriptionStatus,
@@ -177,6 +179,8 @@ export class TechBoutiqueStore {
   accessDelegations: AccessDelegation[] = [];
   mediaAssets: (MediaAsset & { contentBase64: string })[] = [];
   paymentRequests: PaymentRequest[] = [];
+  checkoutGroups: CheckoutGroup[] = [];
+  paymentAttempts: PaymentAttempt[] = [];
   deliveries: Delivery[] = [];
   loginAttempts: Map<string, { count: number; lockedUntil?: string }> = new Map();
   auditLogs: AuditLog[] = [];
@@ -282,6 +286,8 @@ this.posSessions = loaded.posSessions;
     this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.subscriptionOrders = loaded.subscriptionOrders ?? [];
     this.saasInvoices = loaded.saasInvoices ?? [];
@@ -293,6 +299,8 @@ this.posSessions = loaded.posSessions;
     this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.saasInvoices = loaded.saasInvoices ?? [];
       this.saasPayments = loaded.saasPayments ?? [];
@@ -303,20 +311,32 @@ this.posSessions = loaded.posSessions;
     this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.billingInbox = loaded.billingInbox ?? [];
     this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
+      this.checkoutGroups = loaded.checkoutGroups ?? [];
+      this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.deliveries = loaded.deliveries ?? [];
       this.auditLogs = loaded.auditLogs;
@@ -591,6 +611,8 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       accessDelegations: this.accessDelegations,
       mediaAssets: this.mediaAssets,
       paymentRequests: this.paymentRequests,
+      checkoutGroups: this.checkoutGroups,
+      paymentAttempts: this.paymentAttempts,
       deliveries: this.deliveries,
       auditLogs: this.auditLogs,
       clientAccounts: this.clientAccounts,
@@ -678,6 +700,8 @@ this.posSessions = loaded.posSessions;
     this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
+    this.checkoutGroups = loaded.checkoutGroups ?? [];
+    this.paymentAttempts = loaded.paymentAttempts ?? [];
     this.deliveries = loaded.deliveries ?? [];
     this.auditLogs = loaded.auditLogs;
     this.clientAccounts = loaded.clientAccounts;
@@ -5822,6 +5846,159 @@ this.posSessions = loaded.posSessions;
     this.addAudit({ entityType: 'payment', entityId: p.id, action: 'payment.rejected', actorId: actor.id, actorName: actor.name, storeId: p.storeId, summary: `Rejet paiement ${p.id}: ${p.rejectReason}` });
     this.save();
     return { ok: true, payment: clone(p) };
+  }
+
+  // M14 — Panier global → commandes par boutique (checkout groupé, idempotent)
+  confirmCheckout(input: {
+    clientId: string;
+    customerName: string;
+    customerPhone: string;
+    items: Array<{ storeId: string; productId: string; quantity: number }>;
+    idempotencyKey?: string;
+  }): { ok: true; group: CheckoutGroup; orders: Order[] } | { ok: false; error: string } {
+    if (!input.items?.length) return { ok: false, error: 'Panier vide.' };
+    if (input.idempotencyKey) {
+      const existing = this.checkoutGroups.find((g) => g.idempotencyKey === input.idempotencyKey && g.clientId === input.clientId);
+      if (existing) {
+        const orders = this.orders.filter((o) => existing.orderIds.includes(o.id));
+        return { ok: true, group: clone(existing), orders: orders.map((o) => clone(o)) };
+      }
+    }
+    const byStore = new Map<string, Array<{ productId: string; quantity: number }>>();
+    for (const it of input.items) {
+      const arr = byStore.get(it.storeId) ?? [];
+      arr.push({ productId: it.productId, quantity: it.quantity });
+      byStore.set(it.storeId, arr);
+    }
+    const now = new Date().toISOString();
+    const group: CheckoutGroup = {
+      id: `chk-${crypto.randomUUID().slice(0, 8)}`,
+      reference: `CHK-${Date.now().toString(36).toUpperCase()}`,
+      clientId: input.clientId,
+      idempotencyKey: input.idempotencyKey,
+      orderIds: [],
+      createdAt: now,
+    };
+    const created: Order[] = [];
+    for (const [storeId, lines] of byStore) {
+      const store = this.stores.find((s) => s.id === storeId);
+      if (!store) continue;
+      let total = 0;
+      const items = lines.map((l) => {
+        const p = this.products.find((x) => x.id === l.productId && x.storeId === storeId);
+        const price = p?.promoPrice ?? p?.price ?? 0;
+        total += price * l.quantity;
+        return { productId: l.productId, name: p?.name ?? 'Produit', quantity: l.quantity, unitPrice: price } as never;
+      });
+      const order: Order = {
+        id: `ord-${crypto.randomUUID().slice(0, 8)}`,
+        orderNumber: `CMD-${Date.now().toString(36).toUpperCase()}-${storeId.slice(-4)}`,
+        idempotencyKey: `${group.id}:${storeId}`,
+        checkoutGroupId: group.id,
+        boutiqueId: storeId,
+        customerId: input.clientId,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        deliveryMethod: 'pickup',
+        deliveryAddress: '',
+        items,
+        storeAllocations: [{ storeId, storeName: store.name, itemsCount: lines.length, subtotal: total }] as never,
+        subtotalAmount: total,
+        totalAmount: total,
+        paymentStatus: 'unpaid',
+        status: 'pending',
+        createdAt: now,
+      } as unknown as Order;
+      this.orders.push(order);
+      group.orderIds.push(order.id);
+      created.push(clone(order));
+    }
+    this.checkoutGroups.push(group);
+    this.addAudit({ entityType: 'order', entityId: group.id, action: 'checkout.confirmed', actorId: input.clientId, actorName: input.customerName, storeId: null, summary: `Checkout ${group.reference}: ${created.length} commande(s)` });
+    this.save();
+    return { ok: true, group: clone(group), orders: created };
+  }
+
+  listClientOrders(customerId: string): Order[] {
+    return this.orders.filter((o) => o.customerId === customerId).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((o) => clone(o));
+  }
+
+  getPaymentMethods(storeId: string) {
+    return this.paymentDestinations.filter((d) => d.storeId === storeId).map((d) => clone(d));
+  }
+
+  createPaymentAttempt(clientId: string, orderId: string, provider: string): { ok: true; attempt: PaymentAttempt } | { ok: false; error: string } {
+    const order = this.orders.find((o) => o.id === orderId && o.customerId === clientId);
+    if (!order) return { ok: false, error: 'Commande introuvable.' };
+    if (order.paymentStatus === 'paid') return { ok: false, error: 'Commande déjà payée.' };
+    const method = this.paymentDestinations.find((d) => d.storeId === order.boutiqueId && d.method === provider) ?? this.paymentDestinations.find((d) => d.storeId === order.boutiqueId);
+    const now = new Date().toISOString();
+    const attempt: PaymentAttempt = {
+      id: `pat-${crypto.randomUUID().slice(0, 8)}`,
+      orderId,
+      boutiqueId: order.boutiqueId ?? '',
+      provider,
+      amount: order.totalAmount ?? 0,
+      currency: 'Ar',
+      beneficiary: method?.accountIdentifier ?? 'Bénéficiaire configuré par la boutique',
+      status: 'INITIATED',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.paymentAttempts.push(attempt);
+    this.save();
+    return { ok: true, attempt: clone(attempt) };
+  }
+
+  declarePayment(clientId: string, attemptId: string, reference: string, evidence?: string): { ok: true; attempt: PaymentAttempt } | { ok: false; error: string } {
+    const a = this.paymentAttempts.find((x) => x.id === attemptId);
+    if (!a) return { ok: false, error: 'Tentative introuvable.' };
+    const order = this.orders.find((o) => o.id === a.orderId);
+    if (!order || order.customerId !== clientId) return { ok: false, error: 'Accès refusé.' };
+    if (a.status === 'CONFIRMED') return { ok: false, error: 'Déjà confirmé.' };
+    if (!reference.trim()) return { ok: false, error: 'Référence requise.' };
+    a.reference = reference.trim().slice(0, 80);
+    a.evidence = evidence?.slice(0, 160);
+    a.status = 'DECLARED';
+    a.updatedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, attempt: clone(a) };
+  }
+
+  reviewPayment(actor: PublicStaffUser, attemptId: string, approve: boolean, motif: string): { ok: true; attempt: PaymentAttempt } | { ok: false; error: string } {
+    const a = this.paymentAttempts.find((x) => x.id === attemptId);
+    if (!a) return { ok: false, error: 'Tentative introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(a.boutiqueId)) return { ok: false, error: 'Accès refusé.' };
+    if (a.status === 'CONFIRMED' || a.status === 'REJECTED') return { ok: false, error: 'Déjà traité.' };
+    if (!approve && !motif.trim()) return { ok: false, error: 'Motif requis pour le refus.' };
+    const order = this.orders.find((o) => o.id === a.orderId);
+    if (approve) {
+      a.status = 'CONFIRMED';
+      if (order) {
+        order.paymentStatus = 'paid';
+        order.status = 'confirmed';
+      }
+      this.grantDigitalEntitlements(order);
+    } else {
+      a.status = 'REJECTED';
+      a.rejectReason = motif.trim().slice(0, 300);
+    }
+    a.updatedAt = new Date().toISOString();
+    this.addAudit({ entityType: 'payment', entityId: a.id, action: approve ? 'payment.confirmed' : 'payment.rejected', actorId: actor.id, actorName: actor.name, storeId: a.boutiqueId, summary: `Revue paiement ${a.id} ${approve ? 'confirmé' : 'refusé'}${motif ? ` — ${motif}` : ''}` });
+    this.appendOutbox('payment.confirmed.v1', { attemptId: a.id, orderId: a.orderId, amount: a.amount });
+    this.save();
+    return { ok: true, attempt: clone(a) };
+  }
+
+  listPaymentReviews(storeId?: string): PaymentAttempt[] {
+    return this.paymentAttempts.filter((a) => !storeId || a.boutiqueId === storeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((a) => clone(a));
+  }
+
+  private grantDigitalEntitlements(order?: Order): void {
+    if (!order) return;
+    // Les droits numériques sont matérialisés via les entitlements existants (M03/bibliothèque).
+    // Ici, on marque les lignes numériques comme débloquées (statut commandé).
+    this.appendOutbox('digital.entitlement.granted.v1', { orderId: order.id, boutiqueId: order.boutiqueId });
   }
 
   // =========================================================================

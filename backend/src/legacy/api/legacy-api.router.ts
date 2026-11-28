@@ -2902,6 +2902,24 @@ export function createApiRouter() {
     res.json({ delivery: r.delivery });
   });
 
+  // M14 — Revue des paiements (boutique)
+  router.get('/boutiques/:boutiqueId/payment-reviews', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? String(req.params.boutiqueId) : req.staffUser!.storeIds[0];
+    res.json({ attempts: dbStore.listPaymentReviews(storeId).filter((a) => a.status === 'DECLARED' || a.status === 'INITIATED') });
+  });
+
+  router.post('/boutiques/:boutiqueId/payment-attempts/:attemptId/confirm', staffAuthGuard, requirePermissions('payment.approve'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.reviewPayment(req.staffUser!, String(req.params.attemptId), true, String(req.body?.motif ?? 'Confirmé'));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ attempt: r.attempt });
+  });
+
+  router.post('/boutiques/:boutiqueId/payment-attempts/:attemptId/reject', staffAuthGuard, requirePermissions('payment.approve'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.reviewPayment(req.staffUser!, String(req.params.attemptId), false, String(req.body?.motif ?? ''));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ attempt: r.attempt });
+  });
+
   // M00 — Médias côté client (aperçu + téléchargement protégé)
   router.get('/client/media', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const account = req.clientAccount!;
@@ -2945,6 +2963,43 @@ export function createApiRouter() {
 
   router.get('/client/payments', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     res.json({ payments: dbStore.listClientPayments(req.clientAccount!.customerId) });
+  });
+
+  // M14 — Checkout groupé → commandes par boutique
+  router.post('/client/checkout/confirm', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const result = dbStore.confirmCheckout({
+      clientId: account.customerId,
+      customerName: account.name,
+      customerPhone: account.phone ?? '',
+      items: items.map((it: { storeId?: string; productId?: string; quantity?: number }) => ({ storeId: String(it.storeId ?? ''), productId: String(it.productId ?? ''), quantity: Number(it.quantity ?? 1) })),
+      idempotencyKey: req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined,
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.status(201).json({ group: result.group, orders: result.orders });
+  });
+
+  router.get('/client/orders', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    res.json({ orders: dbStore.listClientOrders(req.clientAccount!.customerId) });
+  });
+
+  router.get('/client/orders/:id/payment-methods', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const order = dbStore.listClientOrders(req.clientAccount!.customerId).find((o) => o.id === String(req.params.id));
+    if (!order) { res.status(404).json({ error: 'Commande introuvable.' }); return; }
+    res.json({ methods: dbStore.getPaymentMethods(order.boutiqueId ?? '') });
+  });
+
+  router.post('/client/orders/:id/payment-attempts', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const r = dbStore.createPaymentAttempt(req.clientAccount!.customerId, String(req.params.id), String(req.body?.provider ?? 'mobile_money'));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.status(201).json({ attempt: r.attempt });
+  });
+
+  router.post('/client/payment-attempts/:id/declarations', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const r = dbStore.declarePayment(req.clientAccount!.customerId, String(req.params.id), String(req.body?.reference ?? ''), req.body?.evidence ? String(req.body.evidence) : undefined);
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ attempt: r.attempt });
   });
 
   // M14 — Suivi livraison client (temps réel)

@@ -1082,6 +1082,8 @@ export interface Order {
   id: string;
   orderNumber: string;
   idempotencyKey: string;
+  checkoutGroupId?: string;
+  boutiqueId?: string;
   customerId: string;
   customerName: string;
   customerPhone: string;
@@ -1436,6 +1438,32 @@ export interface Delivery {
   lat?: number;
   lng?: number;
   etaMinutes?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// M14 — Panier global / commandes par boutique
+export interface CheckoutGroup {
+  id: string;
+  reference: string;
+  clientId: string;
+  idempotencyKey?: string;
+  orderIds: string[];
+  createdAt: string;
+}
+export type PaymentAttemptStatus = 'INITIATED' | 'DECLARED' | 'UNDER_REVIEW' | 'CONFIRMED' | 'REJECTED';
+export interface PaymentAttempt {
+  id: string;
+  orderId: string;
+  boutiqueId: string;
+  provider: string;
+  amount: number;
+  currency: string;
+  beneficiary: string;
+  status: PaymentAttemptStatus;
+  reference?: string;
+  evidence?: string;
+  rejectReason?: string;
   createdAt: string;
   updatedAt: string;
 }

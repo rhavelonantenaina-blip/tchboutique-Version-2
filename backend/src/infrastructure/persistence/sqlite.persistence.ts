@@ -56,6 +56,8 @@ import type {
   AccessDelegation,
   MediaAsset,
   PaymentRequest,
+  CheckoutGroup,
+  PaymentAttempt,
   Delivery,
   SupplierProduct,
   SupportTicket,
@@ -90,6 +92,8 @@ export interface PersistedStoreState {
   accessDelegations?: AccessDelegation[];
   mediaAssets?: (MediaAsset & { contentBase64: string })[];
   paymentRequests?: PaymentRequest[];
+  checkoutGroups?: CheckoutGroup[];
+  paymentAttempts?: PaymentAttempt[];
   deliveries?: Delivery[];
   auditLogs: AuditLog[];
   clientAccounts: ClientAccount[];
