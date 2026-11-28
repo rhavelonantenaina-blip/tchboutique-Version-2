@@ -88,6 +88,7 @@ import { FacturationView } from './FacturationView.tsx';
 import { PersonnelView } from './PersonnelView.tsx';
 import { MediaView } from './MediaView.tsx';
 import { MaBoutiqueView } from './MaBoutiqueView.tsx';
+import { SettingsView } from './SettingsView.tsx';
 import './dashboard-design.css';
 
 interface BackOfficeViewProps {
@@ -128,6 +129,7 @@ type ModuleId =
   | 'personnel'
   | 'medias'
   | 'conformite'
+  | 'parametres'
   | 'audit';
 
 export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
@@ -246,6 +248,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (!staffUser) return [];
     const items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; isSuperadmin?: boolean }[] = [
       { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
+      { id: 'parametres', label: 'Paramètres', icon: Settings },
     ];
 
     if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
@@ -525,6 +528,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <div className="rounded-2xl border border-[#C4B5FD] bg-[#FAF5FF] px-4 py-2.5 text-xs font-medium text-[#4C1D95] dark:border-violet-900/50 dark:bg-violet-900/50 dark:text-violet-300">
                 Synchronisation des données back-office...
               </div>
+            )}
+
+            {activeModule === 'parametres' && (
+              <SettingsView staffUser={staffUser} onLogout={onLogout} />
             )}
 
             {activeModule === 'dashboard' && (
