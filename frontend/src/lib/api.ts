@@ -100,3 +100,19 @@ export async function downloadAuthorizedFile(path: string, fallbackFileName: str
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export async function downloadClientFile(path: string, fallbackFileName: string): Promise<void> {
+  const headers = new Headers();
+  if (clientBearerToken) headers.set('Authorization', `Bearer ${clientBearerToken}`);
+  const res = await fetch(apiUrl(path), { method: 'GET', headers, credentials: 'include' });
+  if (!res.ok) throw new Error(`Téléchargement refusé (${res.status}).`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

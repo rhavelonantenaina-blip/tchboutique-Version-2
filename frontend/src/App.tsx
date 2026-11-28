@@ -24,6 +24,7 @@ import { PricingView } from './components/PricingView.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
 import { M00SecurityView } from './components/M00SecurityView.tsx';
 import { DeliveryTrackingView } from './components/DeliveryTrackingView.tsx';
+import { LibraryView } from './components/LibraryView.tsx';
 import { LocalSeoGuideView } from './components/LocalSeoGuideView.tsx';
 import { MarketplaceView } from './components/MarketplaceView.tsx';
 import { NavbarLiveSearch } from './components/NavbarLiveSearch.tsx';
@@ -334,6 +335,9 @@ export default function App() {
     { label: clientAccount ? 'Compte' : 'Connexion', url: clientAccount ? '/compte' : '/login', active: route.view === 'account' || route.view === 'login' },
     ...(clientAccount
       ? [{ label: 'Suivi livraison', url: '/suivi', active: route.view === 'suivi' }]
+      : []),
+    ...(clientAccount
+      ? [{ label: 'Bibliothèque', url: '/bibliotheque', active: route.view === 'bibliotheque' }]
       : []),
     ...(staffUser
       ? [{ label: 'Sécurité', url: '/compte/securite', active: route.view === 'security' }]
@@ -775,6 +779,15 @@ export default function App() {
           ) : (
             <div className="mx-auto max-w-md px-4 py-16 text-center">
               <p className="mb-4 text-sm text-slate-500">Connectez-vous pour suivre vos livraisons.</p>
+              <button type="button" onClick={() => navigate('/login')} className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white">Se connecter</button>
+            </div>
+          )
+        ) : route.view === 'bibliotheque' ? (
+          clientAccount ? (
+            <LibraryView />
+          ) : (
+            <div className="mx-auto max-w-md px-4 py-16 text-center">
+              <p className="mb-4 text-sm text-slate-500">Connectez-vous pour accéder à votre bibliothèque.</p>
               <button type="button" onClick={() => navigate('/login')} className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white">Se connecter</button>
             </div>
           )

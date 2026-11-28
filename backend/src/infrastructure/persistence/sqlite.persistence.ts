@@ -58,6 +58,9 @@ import type {
   PaymentRequest,
   CheckoutGroup,
   PaymentAttempt,
+  DigitalAsset,
+  DigitalEntitlement,
+  LearningProgress,
   Delivery,
   SupplierProduct,
   SupportTicket,
@@ -94,6 +97,9 @@ export interface PersistedStoreState {
   paymentRequests?: PaymentRequest[];
   checkoutGroups?: CheckoutGroup[];
   paymentAttempts?: PaymentAttempt[];
+  digitalAssets?: DigitalAsset[];
+  digitalEntitlements?: DigitalEntitlement[];
+  learningProgress?: LearningProgress[];
   deliveries?: Delivery[];
   auditLogs: AuditLog[];
   clientAccounts: ClientAccount[];

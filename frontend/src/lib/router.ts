@@ -25,6 +25,7 @@ export type AppRoute =
   | { view: 'orders' }
   | { view: 'account'; tab?: string }
   | { view: 'suivi' }
+  | { view: 'bibliotheque' }
   | { view: 'security' }
   | { view: 'compare' }
   | { view: 'help' }
@@ -55,6 +56,7 @@ export function parseRoute(pathname: string, search: string): AppRoute {
   }
   if (cleanPath === '/compte') return { view: 'account', tab: params.get('tab') || undefined };
   if (cleanPath === '/suivi') return { view: 'suivi' };
+  if (cleanPath === '/bibliotheque') return { view: 'bibliotheque' };
   if (cleanPath === '/compte/securite') return { view: 'security' };
   if (cleanPath === '/commandes') return { view: 'orders' };
   if (cleanPath === '/favoris') return { view: 'favorites' };

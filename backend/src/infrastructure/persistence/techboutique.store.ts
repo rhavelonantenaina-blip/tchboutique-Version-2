@@ -113,6 +113,9 @@ import type {
   PaymentRequest,
   CheckoutGroup,
   PaymentAttempt,
+  DigitalAsset,
+  DigitalEntitlement,
+  LearningProgress,
   Delivery,
   SubscriptionPlan,
   SubscriptionStatus,
@@ -181,6 +184,9 @@ export class TechBoutiqueStore {
   paymentRequests: PaymentRequest[] = [];
   checkoutGroups: CheckoutGroup[] = [];
   paymentAttempts: PaymentAttempt[] = [];
+  digitalAssets: DigitalAsset[] = [];
+  digitalEntitlements: DigitalEntitlement[] = [];
+  learningProgress: LearningProgress[] = [];
   deliveries: Delivery[] = [];
   loginAttempts: Map<string, { count: number; lockedUntil?: string }> = new Map();
   auditLogs: AuditLog[] = [];
@@ -288,6 +294,9 @@ this.posSessions = loaded.posSessions;
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.subscriptionOrders = loaded.subscriptionOrders ?? [];
     this.saasInvoices = loaded.saasInvoices ?? [];
@@ -301,6 +310,9 @@ this.posSessions = loaded.posSessions;
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.saasInvoices = loaded.saasInvoices ?? [];
       this.saasPayments = loaded.saasPayments ?? [];
@@ -313,6 +325,9 @@ this.posSessions = loaded.posSessions;
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.billingInbox = loaded.billingInbox ?? [];
     this.accessDelegations = loaded.accessDelegations ?? [];
@@ -320,23 +335,41 @@ this.posSessions = loaded.posSessions;
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.accessDelegations = loaded.accessDelegations ?? [];
     this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.mediaAssets = loaded.mediaAssets ?? [];
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
       this.checkoutGroups = loaded.checkoutGroups ?? [];
       this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
+      this.digitalAssets = loaded.digitalAssets ?? [];
+      this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+      this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
       this.deliveries = loaded.deliveries ?? [];
       this.auditLogs = loaded.auditLogs;
@@ -613,6 +646,9 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       paymentRequests: this.paymentRequests,
       checkoutGroups: this.checkoutGroups,
       paymentAttempts: this.paymentAttempts,
+      digitalAssets: this.digitalAssets,
+      digitalEntitlements: this.digitalEntitlements,
+      learningProgress: this.learningProgress,
       deliveries: this.deliveries,
       auditLogs: this.auditLogs,
       clientAccounts: this.clientAccounts,
@@ -702,6 +738,9 @@ this.posSessions = loaded.posSessions;
     this.paymentRequests = loaded.paymentRequests ?? [];
     this.checkoutGroups = loaded.checkoutGroups ?? [];
     this.paymentAttempts = loaded.paymentAttempts ?? [];
+    this.digitalAssets = loaded.digitalAssets ?? [];
+    this.digitalEntitlements = loaded.digitalEntitlements ?? [];
+    this.learningProgress = loaded.learningProgress ?? [];
     this.deliveries = loaded.deliveries ?? [];
     this.auditLogs = loaded.auditLogs;
     this.clientAccounts = loaded.clientAccounts;
@@ -5996,9 +6035,91 @@ this.posSessions = loaded.posSessions;
 
   private grantDigitalEntitlements(order?: Order): void {
     if (!order) return;
-    // Les droits numériques sont matérialisés via les entitlements existants (M03/bibliothèque).
-    // Ici, on marque les lignes numériques comme débloquées (statut commandé).
-    this.appendOutbox('digital.entitlement.granted.v1', { orderId: order.id, boutiqueId: order.boutiqueId });
+    for (const it of order.items) {
+      const product = this.products.find((p) => p.id === (it as unknown as { productId?: string }).productId);
+      if (!product || product.type !== 'digital') continue;
+      const exists = this.digitalEntitlements.some((e) => e.orderId === order.id && e.productId === product.id && e.clientId === order.customerId);
+      if (exists) continue;
+      this.digitalEntitlements.push({
+        id: `ent-${crypto.randomUUID().slice(0, 8)}`,
+        clientId: order.customerId,
+        boutiqueId: order.boutiqueId ?? product.storeId,
+        productId: product.id,
+        orderId: order.id,
+        status: 'ACTIVE',
+        grantedAt: new Date().toISOString(),
+      });
+      this.appendOutbox('digital.entitlement.granted.v1', { orderId: order.id, productId: product.id });
+    }
+  }
+
+  // M03 — Bibliothèque numérique
+  addDigitalAsset(actor: PublicStaffUser, input: { boutiqueId: string; productId: string; title: string; type: DigitalAsset['type']; fileName: string; mimeType: string; contentBase64: string }): { ok: true; asset: DigitalAsset } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(input.boutiqueId)) return { ok: false, error: 'Accès refusé.' };
+    if (!input.contentBase64) return { ok: false, error: 'Fichier requis.' };
+    const asset: DigitalAsset = {
+      id: `dass-${crypto.randomUUID().slice(0, 8)}`,
+      boutiqueId: input.boutiqueId,
+      productId: input.productId,
+      title: input.title || input.fileName,
+      type: input.type,
+      fileName: input.fileName,
+      mimeType: input.mimeType || 'application/octet-stream',
+      size: Math.floor((input.contentBase64.length * 3) / 4),
+      contentBase64: input.contentBase64,
+      createdAt: new Date().toISOString(),
+    };
+    this.digitalAssets.push(asset);
+    this.save();
+    return { ok: true, asset: clone(asset) };
+  }
+
+  listDigitalAssets(boutiqueId?: string): Array<Omit<DigitalAsset, 'contentBase64'>> {
+    return this.digitalAssets.filter((a) => !boutiqueId || a.boutiqueId === boutiqueId).map((a) => { const { contentBase64: _o, ...m } = a; return clone(m); });
+  }
+
+  listClientLibrary(clientId: string): Array<{ entitlement: DigitalEntitlement; product?: Product; assets: Array<Omit<DigitalAsset, 'contentBase64'>> }> {
+    return this.digitalEntitlements
+      .filter((e) => e.clientId === clientId && e.status === 'ACTIVE')
+      .map((e) => ({
+        entitlement: clone(e),
+        product: (() => { const p = this.products.find((x) => x.id === e.productId); return p ? clone(p) : undefined; })(),
+        assets: this.digitalAssets.filter((a) => a.productId === e.productId).map((a) => { const { contentBase64: _o, ...m } = a; return clone(m); }),
+      }));
+  }
+
+  getLibraryItem(clientId: string, entitlementId: string): { ok: true; entitlement: DigitalEntitlement; assets: Array<Omit<DigitalAsset, 'contentBase64'>>; progress: LearningProgress[] } | { ok: false; error: string; status: number } {
+    const e = this.digitalEntitlements.find((x) => x.id === entitlementId && x.clientId === clientId && x.status === 'ACTIVE');
+    if (!e) return { ok: false, error: 'Contenu introuvable.', status: 404 };
+    return {
+      ok: true,
+      entitlement: clone(e),
+      assets: this.digitalAssets.filter((a) => a.productId === e.productId).map((a) => { const { contentBase64: _o, ...m } = a; return clone(m); }),
+      progress: this.learningProgress.filter((p) => p.entitlementId === entitlementId).map((p) => clone(p)),
+    };
+  }
+
+  downloadDigitalAsset(clientId: string, assetId: string): { ok: true; asset: DigitalAsset } | { ok: false; error: string; status: number } {
+    const asset = this.digitalAssets.find((a) => a.id === assetId);
+    if (!asset) return { ok: false, error: 'Fichier introuvable.', status: 404 };
+    const ent = this.digitalEntitlements.find((e) => e.clientId === clientId && e.productId === asset.productId && e.status === 'ACTIVE');
+    if (!ent) return { ok: false, error: 'Achat confirmé requis pour télécharger.', status: 402 };
+    return { ok: true, asset: clone(asset) };
+  }
+
+  updateLearningProgress(clientId: string, entitlementId: string, contentId: string, positionSeconds: number, completionPercent: number): LearningProgress {
+    let p = this.learningProgress.find((x) => x.entitlementId === entitlementId && x.contentId === contentId);
+    const now = new Date().toISOString();
+    if (!p) {
+      p = { entitlementId, contentId, positionSeconds, completionPercent, updatedAt: now };
+      this.learningProgress.push(p);
+    } else {
+      p.positionSeconds = positionSeconds;
+      p.completionPercent = completionPercent;
+      p.updatedAt = now;
+    }
+    this.save();
+    return clone(p);
   }
 
   // =========================================================================

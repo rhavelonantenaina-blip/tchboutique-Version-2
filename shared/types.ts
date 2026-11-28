@@ -1468,6 +1468,36 @@ export interface PaymentAttempt {
   updatedAt: string;
 }
 
+// M03 — Bibliothèque numérique
+export interface DigitalAsset {
+  id: string;
+  boutiqueId: string;
+  productId: string;
+  title: string;
+  type: 'PDF' | 'VIDEO' | 'AUDIO' | 'ZIP' | 'FORMATION';
+  fileName: string;
+  mimeType: string;
+  size: number;
+  contentBase64: string;
+  createdAt: string;
+}
+export interface DigitalEntitlement {
+  id: string;
+  clientId: string;
+  boutiqueId: string;
+  productId: string;
+  orderId: string;
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  grantedAt: string;
+}
+export interface LearningProgress {
+  entitlementId: string;
+  contentId: string;
+  positionSeconds: number;
+  completionPercent: number;
+  updatedAt: string;
+}
+
 export interface AuditLog {
   id: string;
   entityType:

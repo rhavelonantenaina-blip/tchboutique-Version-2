@@ -2848,6 +2848,27 @@ export function createApiRouter() {
     res.json({ ok: true });
   });
 
+  // M03 — Administration des contenus numériques (bibliothèque)
+  router.post('/boutiques/:boutiqueId/digital-assets', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.addDigitalAsset(req.staffUser!, {
+      boutiqueId: String(req.params.boutiqueId),
+      productId: String(req.body?.productId ?? ''),
+      title: String(req.body?.title ?? ''),
+      type: (['PDF', 'VIDEO', 'AUDIO', 'ZIP', 'FORMATION'].includes(String(req.body?.type)) ? String(req.body.type) : 'PDF') as 'PDF',
+      fileName: String(req.body?.fileName ?? 'fichier'),
+      mimeType: String(req.body?.mimeType ?? 'application/octet-stream'),
+      contentBase64: String(req.body?.contentBase64 ?? ''),
+    });
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    const { contentBase64: _o, ...meta } = r.asset;
+    res.status(201).json({ asset: meta });
+  });
+
+  router.get('/boutiques/:boutiqueId/digital-assets', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
+    const storeId = req.staffUser!.role === 'SUPERADMIN' ? String(req.params.boutiqueId) : req.staffUser!.storeIds[0];
+    res.json({ assets: dbStore.listDigitalAssets(storeId) });
+  });
+
   // M13 — Paiements (revue staff : caisse → admin → propriétaire)
   router.get('/payments', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
     const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
@@ -3011,6 +3032,31 @@ export function createApiRouter() {
     const r = dbStore.trackDelivery(req.clientAccount!.customerId, String(req.params.orderId));
     if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
     res.json({ delivery: r.delivery, distanceKm: r.distanceKm });
+  });
+
+  // M03 — Bibliothèque numérique (client)
+  router.get('/client/library', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    res.json({ items: dbStore.listClientLibrary(req.clientAccount!.customerId) });
+  });
+
+  router.get('/client/library/:id', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const r = dbStore.getLibraryItem(req.clientAccount!.customerId, String(req.params.id));
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ entitlement: r.entitlement, assets: r.assets, progress: r.progress });
+  });
+
+  router.get('/client/library/assets/:assetId/download', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const r = dbStore.downloadDigitalAsset(req.clientAccount!.customerId, String(req.params.assetId));
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    const buf = Buffer.from(r.asset.contentBase64, 'base64');
+    res.setHeader('Content-Type', r.asset.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${r.asset.fileName.replace(/"/g, '')}"`);
+    res.send(buf);
+  });
+
+  router.put('/client/library/:id/progress', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const p = dbStore.updateLearningProgress(req.clientAccount!.customerId, String(req.params.id), String(req.body?.contentId ?? ''), Number(req.body?.positionSeconds ?? 0), Number(req.body?.completionPercent ?? 0));
+    res.json({ progress: p });
   });
 
   // =========================================================================

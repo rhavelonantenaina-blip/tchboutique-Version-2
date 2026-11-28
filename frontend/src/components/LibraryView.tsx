@@ -1,0 +1,101 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Library, Download, RefreshCw, FileText, Video, Music, GraduationCap, Package } from 'lucide-react';
+import type { DigitalAsset, DigitalEntitlement, Product } from '../../../shared/types.ts';
+import { apiRequest, downloadClientFile } from '../lib/api';
+
+interface LibraryItem {
+  entitlement: DigitalEntitlement;
+  product?: Product;
+  assets: Array<Omit<DigitalAsset, 'contentBase64'>>;
+}
+const TYPE_ICON = { PDF: FileText, VIDEO: Video, AUDIO: Music, FORMATION: GraduationCap, ZIP: Package } as const;
+
+export function LibraryView() {
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [filter, setFilter] = useState<string>('ALL');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ items: LibraryItem[] }>('/client/library');
+      setItems(res.items);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur de chargement.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    if (filter === 'ALL') return items;
+    return items.filter((it) => it.assets.some((a) => a.type === filter));
+  }, [items, filter]);
+
+  async function download(assetId: string, name: string) {
+    try {
+      await downloadClientFile(`/client/library/assets/${assetId}/download`, name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Téléchargement impossible.');
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className="mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Library className="h-5 w-5 text-[#2563EB]" />
+          <h1 className="font-display text-xl font-bold text-[#0A2540] dark:text-white">Ma bibliothèque numérique</h1>
+        </div>
+        <button type="button" onClick={() => void load()} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 dark:border-slate-700" aria-label="Actualiser"><RefreshCw className="h-4 w-4" /></button>
+      </div>
+
+      <div className="mb-4 flex gap-1.5 overflow-x-auto">
+        {['ALL', 'PDF', 'VIDEO', 'AUDIO', 'FORMATION'].map((f) => (
+          <button key={f} type="button" onClick={() => setFilter(f)} className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-semibold ${filter === f ? 'bg-[#0A2540] text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+            {f === 'ALL' ? 'Tous' : f}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{error}</div>}
+      {loading ? (
+        <div className="h-40 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+          Aucun contenu acheté pour le moment.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {filtered.map((it) => {
+            const asset = it.assets[0];
+            const Icon = asset ? TYPE_ICON[asset.type] ?? FileText : Package;
+            return (
+              <div key={it.entitlement.id} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center gap-2">
+                  <Icon className="h-5 w-5 text-[#2563EB]" />
+                  <p className="text-sm font-semibold text-[#0A2540] dark:text-slate-100">{it.product?.name ?? asset?.title ?? 'Contenu'}</p>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">{asset ? `${asset.type} · ${(asset.size / 1024 / 1024).toFixed(1)} Mo` : 'Contenu numérique'}</p>
+                <div className="mt-3 flex gap-2">
+                  {asset && (
+                    <button type="button" onClick={() => void download(asset.id, asset.fileName)} className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]">
+                      <Download className="h-3.5 w-3.5" />Télécharger
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-3 text-[10px] text-slate-400">Accès débloqué uniquement après paiement confirmé. Chaque contenu reste lié à sa boutique.</p>
+    </div>
+  );
+}
