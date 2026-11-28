@@ -16,6 +16,24 @@ export function LibraryView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reader, setReader] = useState<{ item: LibraryItem; asset: Omit<DigitalAsset, 'contentBase64'>; url: string } | null>(null);
+  const [offline, setOffline] = useState(false);
+  const CACHE_KEY = 'tb_library_cache_v1';
+  const PROGRESS_QUEUE = 'tb_library_progress_queue_v1';
+
+  const flushProgress = async () => {
+    const raw = localStorage.getItem(PROGRESS_QUEUE);
+    if (!raw) return;
+    const queue = JSON.parse(raw) as Array<{ id: string; contentId: string; position: number; completion: number }>;
+    const remaining: typeof queue = [];
+    for (const q of queue) {
+      try {
+        await apiRequest(`/client/library/${q.id}/progress`, { method: 'PUT', body: JSON.stringify({ contentId: q.contentId, positionSeconds: q.position, completionPercent: q.completion }) });
+      } catch {
+        remaining.push(q);
+      }
+    }
+    localStorage.setItem(PROGRESS_QUEUE, JSON.stringify(remaining));
+  };
 
   const openReader = async (item: LibraryItem, asset: Omit<DigitalAsset, 'contentBase64'>) => {
     try {
@@ -28,6 +46,13 @@ export function LibraryView() {
 
   const saveProgress = async (contentId: string, position: number, completion: number) => {
     if (!reader) return;
+    if (!navigator.onLine) {
+      const raw = localStorage.getItem(PROGRESS_QUEUE);
+      const queue = raw ? JSON.parse(raw) : [];
+      queue.push({ id: reader.item.entitlement.id, contentId, position: Math.round(position), completion: Math.round(completion) });
+      localStorage.setItem(PROGRESS_QUEUE, JSON.stringify(queue));
+      return;
+    }
     try {
       await apiRequest(`/client/library/${reader.item.entitlement.id}/progress`, {
         method: 'PUT',
@@ -43,9 +68,19 @@ export function LibraryView() {
     try {
       const res = await apiRequest<{ items: LibraryItem[] }>('/client/library');
       setItems(res.items);
+      localStorage.setItem(CACHE_KEY, JSON.stringify(res.items));
+      setOffline(false);
       setError(null);
+      void flushProgress();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur de chargement.');
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        setItems(JSON.parse(cached));
+        setOffline(true);
+        setError(null);
+      } else {
+        setError(err instanceof Error ? err.message : 'Erreur de chargement.');
+      }
     } finally {
       setLoading(false);
     }
@@ -53,6 +88,9 @@ export function LibraryView() {
 
   useEffect(() => {
     void load();
+    const onOnline = () => void load();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
   }, [load]);
 
   const filtered = useMemo(() => {
@@ -86,6 +124,12 @@ export function LibraryView() {
         ))}
       </div>
 
+      {offline && (
+        <div className="mb-3 flex items-center justify-between rounded-xl bg-amber-50 px-4 py-2 text-xs font-medium text-amber-700">
+          <span>Hors ligne — contenu en cache, progression mise en file.</span>
+          <button type="button" onClick={() => void load()} className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold">Synchroniser</button>
+        </div>
+      )}
       {error && <div className="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{error}</div>}
       {loading ? (
         <div className="h-40 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
