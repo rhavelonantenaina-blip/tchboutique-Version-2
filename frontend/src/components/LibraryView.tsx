@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Library, Download, RefreshCw, FileText, Video, Music, GraduationCap, Package } from 'lucide-react';
+import { Library, Download, RefreshCw, FileText, Video, Music, GraduationCap, Package, X, Play } from 'lucide-react';
 import type { DigitalAsset, DigitalEntitlement, Product } from '../../../shared/types.ts';
-import { apiRequest, downloadClientFile } from '../lib/api';
+import { apiRequest, downloadClientFile, fetchClientBlobUrl } from '../lib/api';
 
 interface LibraryItem {
   entitlement: DigitalEntitlement;
@@ -15,6 +15,28 @@ export function LibraryView() {
   const [filter, setFilter] = useState<string>('ALL');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reader, setReader] = useState<{ item: LibraryItem; asset: Omit<DigitalAsset, 'contentBase64'>; url: string } | null>(null);
+
+  const openReader = async (item: LibraryItem, asset: Omit<DigitalAsset, 'contentBase64'>) => {
+    try {
+      const url = await fetchClientBlobUrl(`/client/library/assets/${asset.id}/download`);
+      setReader({ item, asset, url });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ouverture impossible.');
+    }
+  };
+
+  const saveProgress = async (contentId: string, position: number, completion: number) => {
+    if (!reader) return;
+    try {
+      await apiRequest(`/client/library/${reader.item.entitlement.id}/progress`, {
+        method: 'PUT',
+        body: JSON.stringify({ contentId, positionSeconds: Math.round(position), completionPercent: Math.round(completion) }),
+      });
+    } catch {
+      /* progression non bloquante */
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,9 +107,14 @@ export function LibraryView() {
                 <p className="mt-1 text-[11px] text-slate-400">{asset ? `${asset.type} · ${(asset.size / 1024 / 1024).toFixed(1)} Mo` : 'Contenu numérique'}</p>
                 <div className="mt-3 flex gap-2">
                   {asset && (
-                    <button type="button" onClick={() => void download(asset.id, asset.fileName)} className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]">
-                      <Download className="h-3.5 w-3.5" />Télécharger
-                    </button>
+                    <>
+                      <button type="button" onClick={() => void openReader(it, asset)} className="inline-flex items-center gap-1 rounded-lg bg-[#0A2540] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2563EB]">
+                        <Play className="h-3.5 w-3.5" />Lire
+                      </button>
+                      <button type="button" onClick={() => void download(asset.id, asset.fileName)} className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]">
+                        <Download className="h-3.5 w-3.5" />Télécharger
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -96,6 +123,32 @@ export function LibraryView() {
         </div>
       )}
       <p className="mt-3 text-[10px] text-slate-400">Accès débloqué uniquement après paiement confirmé. Chaque contenu reste lié à sa boutique.</p>
+
+      {reader && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => { setReader(null); }}>
+          <div className="w-full max-w-3xl rounded-2xl bg-white p-4 dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">{reader.asset.title}</h3>
+              <button type="button" onClick={() => setReader(null)} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
+            </div>
+            {reader.asset.type === 'PDF' && (
+              <iframe title={reader.asset.title} src={reader.url} className="h-[70vh] w-full rounded-lg border border-slate-200" />
+            )}
+            {reader.asset.type === 'VIDEO' && (
+              <video controls className="w-full rounded-lg" src={reader.url} onEnded={() => void saveProgress(reader.asset.id, 0, 100)} />
+            )}
+            {reader.asset.type === 'AUDIO' && (
+              <audio controls className="w-full" src={reader.url} onEnded={() => void saveProgress(reader.asset.id, 0, 100)} />
+            )}
+            {(reader.asset.type === 'FORMATION' || reader.asset.type === 'ZIP') && (
+              <div className="rounded-lg bg-slate-50 p-4 text-xs text-slate-500 dark:bg-slate-800">
+                <p>Contenu : {reader.asset.fileName}</p>
+                <button type="button" onClick={() => void saveProgress(reader.asset.id, 0, 100)} className="mt-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white">Marquer terminé</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

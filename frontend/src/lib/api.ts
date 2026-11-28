@@ -116,3 +116,12 @@ export async function downloadClientFile(path: string, fallbackFileName: string)
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export async function fetchClientBlobUrl(path: string): Promise<string> {
+  const headers = new Headers();
+  if (clientBearerToken) headers.set('Authorization', `Bearer ${clientBearerToken}`);
+  const res = await fetch(apiUrl(path), { headers, credentials: 'include' });
+  if (!res.ok) throw new Error(`Accès refusé (${res.status}).`);
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
