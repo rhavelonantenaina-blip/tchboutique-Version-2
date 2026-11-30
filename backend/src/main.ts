@@ -22,7 +22,7 @@ export interface NestApplicationOptions {
 }
 
 export async function createNestApplication(options: NestApplicationOptions = {}): Promise<NestExpressApplication> {
-  const application = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  const application = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, abortOnError: false });
   const expressApplication = application.getHttpAdapter().getInstance() as Express;
   expressApplication.disable('x-powered-by');
   // Messaging attachments (photos/files/videos) are uploaded as base64 JSON and
