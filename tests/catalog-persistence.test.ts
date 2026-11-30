@@ -51,7 +51,7 @@ test('enriched catalog entities persist across SQLite restarts', () => {
     store.updateProductPrice(actor, productId, 'price', 2500, 'Ajustement');
     store.upsertPublication(actor, { productId, channel: 'web', storeId, published: true });
 
-    store.db.close();
+    store.db!.close();
 
     // Reload from disk.
     const reloaded = new TechBoutiqueStore(dbPath);
@@ -67,7 +67,7 @@ test('enriched catalog entities persist across SQLite restarts', () => {
     assert.equal(reloadedProduct.costPrice, 1200, 'cost price persisted');
     assert.equal(reloadedProduct.price, 2500, 'updated price persisted');
 
-    reloaded.db.close();
+    reloaded.db!.close();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

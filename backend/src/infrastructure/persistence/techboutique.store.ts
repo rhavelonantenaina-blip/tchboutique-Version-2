@@ -145,6 +145,7 @@ import {
 import { SqlitePersistence } from './sqlite.persistence.ts';
 import type { PersistedStoreState } from './sqlite.persistence.ts';
 import { PostgresPersistence } from './postgres.persistence.ts';
+import { shouldUsePostgres } from './postgres.config.ts';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -246,7 +247,12 @@ export class TechBoutiqueStore {
   > = new Map();
   private trackingPollCounts: Map<string, number> = new Map();
   faqItems: FaqItem[] = [];
-  readonly db: SqlitePersistence;
+  /**
+   * SQLite exists only for local development and tests. When PostgreSQL is
+   * configured, no local database file is opened: PostgreSQL is the sole
+   * durable store and these arrays are only the process working set.
+   */
+  readonly db: SqlitePersistence | null;
   private remotePersistence: PostgresPersistence | null = null;
   private remoteSyncQueued = false;
   private remoteSyncing = false;
@@ -257,14 +263,16 @@ export class TechBoutiqueStore {
     hideOutOfStock: false,
   };
 
-  constructor(dbPath?: string) {
-    this.db = new SqlitePersistence(dbPath);
-    if (!dbPath) {
-      setSessionSecretProvider(() => this.db.getOrCreateSessionSecret());
+  constructor(dbPath?: string, options: { postgresOnly?: boolean } = {}) {
+    const postgresOnly = !dbPath && (options.postgresOnly ?? shouldUsePostgres());
+    this.db = postgresOnly ? null : new SqlitePersistence(dbPath);
+    if (this.db && !dbPath) {
+      const sqlite = this.db;
+      setSessionSecretProvider(() => sqlite.getOrCreateSessionSecret());
     }
     this.loadFaqCatalog();
 
-    const loaded = this.db.loadState();
+    const loaded = this.db?.loadState();
     if (loaded) {
       this.stores = loaded.stores;
       this.categories = loaded.categories;
@@ -415,7 +423,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       if (needsSave) {
         this.save();
       }
-    } else {
+    } else if (this.db) {
       const seedMode = (process.env.SEED_MODE ?? 'mock').toLowerCase();
       if (seedMode === 'real' || seedMode === 'none') {
         // Production : pas de données de démonstration. Superadmin + vraies boutiques.
@@ -609,8 +617,9 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     this.save();
   }
 
-  get databaseMode(): 'sqlite-memory' | 'sqlite-persistent' | 'sqlite+postgres' {
-    if (this.remotePersistence) return 'sqlite+postgres';
+  get databaseMode(): 'sqlite-memory' | 'sqlite-persistent' | 'postgres-pending' | 'postgres' {
+    if (this.remotePersistence) return 'postgres';
+    if (!this.db) return 'postgres-pending';
     return this.db.isMemory ? 'sqlite-memory' : 'sqlite-persistent';
   }
 
@@ -686,7 +695,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
 
   save(): void {
     const state = this.buildPersistedState();
-    this.db.saveState(state);
+    this.db?.saveState(state);
     this.enqueueRemoteSync(state);
   }
 
@@ -699,14 +708,13 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   async attachPostgres(persistence: PostgresPersistence, options: { preferRemote?: boolean } = {}): Promise<void> {
     await persistence.initialize();
     const remote = await persistence.loadState();
-    if (remote) {
-      if (options.preferRemote !== false) {
-        this.hydrateFromState(remote);
-      }
+    if (remote && options.preferRemote !== false) {
+      this.hydrateFromState(remote);
+    } else {
+      // Initialisation explicite : ne pas masquer une erreur d'écriture.
+      await persistence.saveState(this.buildPersistedState());
     }
     this.remotePersistence = persistence;
-    this.enqueueRemoteSync(this.buildPersistedState());
-    await this.remoteSyncInFlight;
   }
 
   private hydrateFromState(loaded: PersistedStoreState): void {

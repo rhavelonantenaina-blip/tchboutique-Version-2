@@ -14,8 +14,10 @@
  * The password can also be supplied via the SUPERADMIN_PASSWORD env var to
  * avoid leaving it in the shell history (the flag takes precedence if both).
  */
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import { TechBoutiqueStore } from '../persistence/techboutique.store.ts';
+import { shouldUsePostgres } from '../persistence/postgres.config.ts';
 
 interface CliArgs {
   email: string;
@@ -69,6 +71,9 @@ responses (it is stored as an scrypt hash).
 }
 
 async function main(): Promise<void> {
+  if (shouldUsePostgres()) {
+    throw new Error('Provisionnement PostgreSQL indisponible : cette commande ne modifie que SQLite.');
+  }
   const { email, password, name } = parseArgs(process.argv.slice(2));
 
   if (!email || !password) {

@@ -965,7 +965,7 @@ test('ACID SQLite persistence stores and reloads real data across restarts', () 
   try {
     const store1 = new TechBoutiqueStore(sqliteFile);
     assert.equal(store1.databaseMode, 'sqlite-persistent');
-    const secret1 = store1.db.getOrCreateSessionSecret();
+    const secret1 = store1.db!.getOrCreateSessionSecret();
     assert.ok(secret1.length >= 32);
 
     const reg = store1.registerClient({
@@ -1052,10 +1052,10 @@ test('ACID SQLite persistence stores and reloads real data across restarts', () 
 
     const upd = store1.updateOrderStatus(superStaffActor, 'ord-seed-1000', 'preparing');
     assert.equal(upd.ok, true);
-    store1.db.close();
+    store1.db!.close();
 
     const store2 = new TechBoutiqueStore(sqliteFile);
-    const secret2 = store2.db.getOrCreateSessionSecret();
+    const secret2 = store2.db!.getOrCreateSessionSecret();
     assert.equal(secret2, secret1);
 
     const reloadedPromo = store2.promoCampaigns.find((p) => p.title === 'Flash Persiste SQLite');
@@ -1079,7 +1079,7 @@ test('ACID SQLite persistence stores and reloads real data across restarts', () 
 
     const reloadedOrder = store2.orders.find((o) => o.id === 'ord-seed-1000');
     assert.equal(reloadedOrder?.status, 'preparing');
-    store2.db.close();
+    store2.db!.close();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

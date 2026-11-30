@@ -85,32 +85,29 @@ async function configureFrontend(application: NestExpressApplication): Promise<v
   });
 }
 
-export async function bootstrap(): Promise<void> {
+export async function bootstrap(options: { port?: number; serveFrontend?: boolean } = {}): Promise<void> {
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (shouldUsePostgres()) {
+    if (isProduction && (process.env.SESSION_SECRET?.trim().length ?? 0) < 32) {
+      throw new Error('SESSION_SECRET must be configured in production when using PostgreSQL.');
+    }
     try {
       const pg = new PostgresPersistence(process.env.DATABASE_URL);
       await dbStore.attachPostgres(pg, { preferRemote: true });
       console.log('PostgreSQL durable persistence attached.');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (isProduction) {
-        console.error(
-          '[bootstrap] FATAL: PostgreSQL is configured but unavailable in production. ' +
-          'Refusing to start with SQLite fallback to prevent data divergence.',
-          message,
-        );
-        throw new Error(`PostgreSQL connection failed: ${message}`);
-      }
-      console.warn(
-        '[bootstrap] PostgreSQL unavailable in development, continuing with SQLite working store:',
+      console.error(
+        '[bootstrap] FATAL: PostgreSQL is configured but unavailable. ' +
+        'Refusing to start without the online database.',
         message,
       );
+      throw new Error(`PostgreSQL connection failed: ${message}`);
     }
   }
 
-  const application = await createNestApplication({ serveFrontend: true });
+  const application = await createNestApplication({ serveFrontend: options.serveFrontend ?? true });
   application.enableShutdownHooks();
 
   const backupScheduler = new BackupScheduler();
@@ -132,8 +129,9 @@ export async function bootstrap(): Promise<void> {
     void dbStore.closeRemote();
   });
 
-  await application.listen(port, '0.0.0.0');
-  console.log(`TechBoutique NestJS API running on http://0.0.0.0:${port}`);
+  const listeningPort = options.port ?? port;
+  await application.listen(listeningPort, '0.0.0.0');
+  console.log(`TechBoutique NestJS API running on http://0.0.0.0:${listeningPort}`);
 }
 
 const invokedFile = process.argv[1] ? path.resolve(process.argv[1]) : '';

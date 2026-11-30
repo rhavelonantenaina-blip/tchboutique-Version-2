@@ -1,5 +1,36 @@
 # Guide de déploiement — TechBoutique
 
+> **Production en ligne : préparation incomplète.** Le stockage applicatif conserve
+> un état local et synchronise des instantanés complets vers PostgreSQL de manière
+> asynchrone. Plusieurs instances peuvent écraser leurs modifications respectives,
+> et une écriture peut être acceptée avant sa persistance distante. Les fonctions
+> Netlify et Vercel ne doivent pas servir de backend de production dans cet état.
+> Avant ouverture aux clients, remplacer ce mécanisme par des transactions
+> PostgreSQL durables et tester les écritures concurrentes et les pannes.
+>
+> Les pièces jointes sont stockées sur disque local. Prévoir un stockage objet
+> privé durable et une procédure de sauvegarde et de restauration testée. Le
+> planificateur intégré ne fonctionne pas dans les fonctions serverless.
+> La commande `provision:superadmin` ne gère pas PostgreSQL et refuse maintenant
+> de s'exécuter si PostgreSQL est configuré. Le bootstrap initial sur base vide
+> et la rotation du compte distant doivent être repensés et vérifiés avant usage.
+> La commande de migration refuse une base déjà initialisée, mais exige un arrêt
+> exclusif de tous les autres écrivains et une sauvegarde vérifiée.
+> Configurer les secrets dans l'hébergeur, jamais dans le dépôt. Valider les
+> webhooks réels de chaque prestataire avant d'activer les paiements.
+
+## Mode PostgreSQL en ligne
+
+Pour l'environnement de production, définir `DB_DRIVER=postgres` et
+`DATABASE_URL` dans l'hébergeur. Dans ce mode, TechBoutique n'ouvre aucun
+fichier SQLite local : PostgreSQL est la seule persistance durable. L'absence
+ou l'indisponibilité de PostgreSQL arrête le serveur immédiatement.
+
+`SESSION_SECRET` (au moins 32 caractères) est également obligatoire avec
+PostgreSQL en production. Conserver une seule instance API tant que la
+persistance repose sur un instantané complet ; le passage à plusieurs instances
+exige ensuite des écritures PostgreSQL transactionnelles par entité.
+
 Ce guide couvre les 4 étapes de mise en production :
 
 1. Provisionner le superadmin (compte initial)
@@ -37,10 +68,12 @@ npm start
 Après le premier lancement, les variables `BOOTSTRAP_SUPERADMIN_*` ne sont plus
 nécessaires et peuvent être retirées de l'environnement.
 
-### Méthode B — Script CLI de provisioning (recommandé)
+### Méthode B — Script CLI de provisioning (SQLite uniquement)
 
-Le script CLI fonctionne à tout moment, même sur une base existante. Il crée le
-superadmin si absent, ou réinitialise son mot de passe s'il existe déjà.
+Le script CLI fonctionne uniquement avec le stockage SQLite local. Il refuse de
+s'exécuter lorsqu'une URL PostgreSQL est configurée, afin de ne pas donner
+l'impression que le compte distant a été créé. Pour PostgreSQL/Prisma Compute,
+utiliser le bootstrap de la méthode A sur une base vide, puis vérifier le login.
 
 ```bash
 # Créer le superadmin (premier déploiement)

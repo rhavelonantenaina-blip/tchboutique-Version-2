@@ -23,7 +23,7 @@ test('SQLite backup writes a restorable JSON snapshot with retention', () => {
       source: 'marketplace',
       items: [{ variantId: variant.variantId, quantity: 1 }],
     });
-    store.db.close();
+    store.db!.close();
 
     const backupDir = path.join(tmpDir, 'backups');
     const result = backupSqlite({ directory: backupDir, keep: 3, dbPath });

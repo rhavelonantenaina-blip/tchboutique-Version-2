@@ -37,6 +37,9 @@ export async function migrateSqliteToPostgres(
   const postgres = new PostgresPersistence(options.databaseUrl ?? process.env.DATABASE_URL);
   try {
     await postgres.initialize();
+    if (await postgres.loadState()) {
+      throw new Error('La base PostgreSQL contient déjà des données TechBoutique ; migration refusée pour éviter leur remplacement.');
+    }
     await postgres.saveState(sourceState);
     const counts: Record<string, number> = {
       stores: sourceState.stores.length,
