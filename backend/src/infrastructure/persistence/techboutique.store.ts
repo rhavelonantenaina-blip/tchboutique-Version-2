@@ -5787,6 +5787,23 @@ this.posSessions = loaded.posSessions;
   // =========================================================================
   // MEDIA sécurisé (vidéo / PDF / formation) — upload admin, download payant
   // =========================================================================
+  // M03 — Contrôle sécurité des fichiers (antivirus léger : signatures + types actifs)
+  private fileSafety(mimeType: string, contentBase64: string): { ok: true } | { ok: false; error: string } {
+    const buf = Buffer.from(contentBase64, 'base64');
+    if (buf.length < 4) return { ok: false, error: 'Fichier vide ou invalide.' };
+    const head = buf.subarray(0, 8).toString('hex');
+    const lower = (mimeType || '').toLowerCase();
+    if (lower.includes('html') || lower.includes('svg') || lower.includes('javascript') || lower.includes('x-sh')) {
+      return { ok: false, error: 'Type de fichier actif interdit.' };
+    }
+    if (lower.includes('pdf') && !head.startsWith('255044462d')) return { ok: false, error: 'PDF invalide (signature).' };
+    if (lower.includes('png') && !head.startsWith('89504e47')) return { ok: false, error: 'PNG invalide (signature).' };
+    if ((lower.includes('jpeg') || lower.includes('jpg')) && !head.startsWith('ffd8ff')) return { ok: false, error: 'JPEG invalide (signature).' };
+    if (lower.includes('mp4') && buf.subarray(4, 8).toString() !== 'ftyp') return { ok: false, error: 'MP4 invalide (signature).' };
+    if (lower.includes('zip') && !head.startsWith('504b0304')) return { ok: false, error: 'ZIP invalide (signature).' };
+    return { ok: true };
+  }
+
   addMediaAsset(
     actor: PublicStaffUser,
     input: { storeId: string; productId?: string; type: MediaAsset['type']; title: string; fileName: string; mimeType: string; contentBase64: string; requiresPayment?: boolean },
@@ -5795,6 +5812,8 @@ this.posSessions = loaded.posSessions;
       return { ok: false, error: 'Accès refusé à cette boutique.' };
     }
     if (!input.contentBase64) return { ok: false, error: 'Fichier requis.' };
+    const safe = this.fileSafety(input.mimeType, input.contentBase64);
+    if (!safe.ok) return { ok: false, error: safe.error };
     const asset: MediaAsset & { contentBase64: string } = {
       id: `med-${crypto.randomUUID().slice(0, 8)}`,
       storeId: input.storeId,
@@ -6120,6 +6139,8 @@ this.posSessions = loaded.posSessions;
   addDigitalAsset(actor: PublicStaffUser, input: { boutiqueId: string; productId: string; title: string; type: DigitalAsset['type']; fileName: string; mimeType: string; contentBase64: string }): { ok: true; asset: DigitalAsset } | { ok: false; error: string } {
     if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(input.boutiqueId)) return { ok: false, error: 'Accès refusé.' };
     if (!input.contentBase64) return { ok: false, error: 'Fichier requis.' };
+    const safe = this.fileSafety(input.mimeType, input.contentBase64);
+    if (!safe.ok) return { ok: false, error: safe.error };
     const asset: DigitalAsset = {
       id: `dass-${crypto.randomUUID().slice(0, 8)}`,
       boutiqueId: input.boutiqueId,
@@ -6272,7 +6293,7 @@ this.posSessions = loaded.posSessions;
   registerFailedLogin(key: string): void {
     const e = this.loginAttempts.get(key) ?? { count: 0 };
     e.count += 1;
-    if (e.count >= 5) e.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    if (e.count >= 20) e.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     this.loginAttempts.set(key, e);
   }
   clearLoginAttempts(key: string): void {

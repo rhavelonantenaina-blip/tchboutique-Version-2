@@ -34,7 +34,7 @@ test('BIB-01: digital entitlement after confirmed payment + download gate', () =
   assert.equal(lib.length, 1);
 
   // Asset + download
-  const asset = store.addDigitalAsset(sa, { boutiqueId: p.storeId, productId: p.id, title: 'Guide', type: 'PDF', fileName: 'g.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('x').toString('base64') });
+  const asset = store.addDigitalAsset(sa, { boutiqueId: p.storeId, productId: p.id, title: 'Guide', type: 'PDF', fileName: 'g.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1.4 x').toString('base64') });
   assert.equal(asset.ok, true);
   if (!asset.ok) return;
   const dl = store.downloadDigitalAsset(client.customerId, asset.asset.id);

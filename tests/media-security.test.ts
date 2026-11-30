@@ -22,7 +22,7 @@ test('ST-MEDIA-001: upload admin and download requires verified payment', () => 
     title: 'Guide',
     fileName: 'guide.pdf',
     mimeType: 'application/pdf',
-    contentBase64: Buffer.from('hello').toString('base64'),
+    contentBase64: Buffer.from('%PDF-1.4 hello').toString('base64'),
     requiresPayment: true,
   });
   assert.equal(up.ok, true);
@@ -49,7 +49,7 @@ test('ST-MEDIA-001: upload admin and download requires verified payment', () => 
 test('ST-MEDIA-002: list does not expose file content', () => {
   const store = new TechBoutiqueStore(':memory:');
   const admin = staff(store, 'ADMIN');
-  store.addMediaAsset(admin, { storeId: admin.storeIds[0], type: 'VIDEO', title: 'V', fileName: 'v.mp4', mimeType: 'video/mp4', contentBase64: Buffer.from('x').toString('base64') });
+  store.addMediaAsset(admin, { storeId: admin.storeIds[0], type: 'PDF', title: 'V', fileName: 'v.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1.4 x').toString('base64') });
   const list = store.listMediaAssets();
   assert.ok(list.length >= 1);
   assert.equal((list[0] as unknown as { contentBase64?: string }).contentBase64, undefined);

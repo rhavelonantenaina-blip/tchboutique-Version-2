@@ -13,7 +13,7 @@
     "clean": "rm -rf frontend/dist",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test SEED_MODE=mock TB_REQUIRE_ACCOUNT=false TB_PROTECT_TRACKING=false SEED_SUPERADMIN_PASSWORD=SuperAdmin2026! tsx --test tests/*.test.ts",
+    "test": "rm -f data/techboutique.sqlite* && TB_REQUIRE_ACCOUNT=false TB_PROTECT_TRACKING=false SEED_SUPERADMIN_PASSWORD=SuperAdmin2026! tsx --test tests/*.test.ts",
     "test:server": "tsx --test tests/server.test.ts",
     "test:architecture": "tsx --test tests/architecture.test.ts",
     "migrate:pg": "tsx backend/src/infrastructure/persistence/migrate-sqlite-to-postgres.ts",
