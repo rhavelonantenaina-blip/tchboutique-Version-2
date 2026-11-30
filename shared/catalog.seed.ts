@@ -67,6 +67,15 @@ const PRODUCT_COVER_IMAGES = {
 /** Deterministic, relevant cover image for a seeded product. */
 export function getCatalogProductCover(storeId: string, productName: string): string {
   const name = productName.toLocaleLowerCase('fr-FR');
+
+  // Verified product packshots for the product types promoted on the home page.
+  // These are local assets, so a third-party photo URL can never silently change
+  // into an unrelated subject after deployment.
+  if (name.includes('mini-pc')) return '/products/mini-pc-workstation.webp';
+  if (name.includes('mocassin')) return '/products/mocassin-cuir-cognac.webp';
+  if (name.includes('portefeuille')) return '/products/portefeuille-cuir-cognac.webp';
+  if (name.includes('switch')) return '/products/switch-poe-8-ports.webp';
+
   const coverGroup =
     storeId === 'store-modastyle' ? 'fashion'
       : storeId === 'store-urbanshoes' ? 'shoes'

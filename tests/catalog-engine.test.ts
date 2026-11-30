@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INITIAL_PRODUCTS } from '../shared/catalog.seed.ts';
+import { getCatalogProductCover, INITIAL_PRODUCTS } from '../shared/catalog.seed.ts';
 import type { PublicStaffUser } from '../shared/types.ts';
 import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
 
@@ -26,21 +26,33 @@ function baseProductInput(store: TechBoutiqueStore, overrides: Record<string, un
 test('catalogue covers are product photography, never random placeholders', () => {
   assert.equal(INITIAL_PRODUCTS.length, 140);
   for (const product of INITIAL_PRODUCTS) {
-    assert.match(product.images[0] ?? '', /^https:\/\/images\.unsplash\.com\//, product.name);
-    assert.equal(product.images[0]?.includes('picsum.photos'), false, product.name);
+    const cover = product.images[0] ?? '';
+    assert.match(cover, /^(https:\/\/images\.unsplash\.com\/|\/products\/)/, product.name);
+    assert.equal(cover.includes('picsum.photos'), false, product.name);
   }
+});
+
+test('home-page product cards use their verified product packshots', () => {
+  assert.equal(getCatalogProductCover('store-technova', 'Mini-PC Workstation Ryzen Série 3'), '/products/mini-pc-workstation.webp');
+  assert.equal(getCatalogProductCover('store-urbanshoes', 'Mocassin Souple Tanné Série 3'), '/products/mocassin-cuir-cognac.webp');
+  assert.equal(getCatalogProductCover('store-modastyle', 'Portefeuille Cuir Grainé Série 2'), '/products/portefeuille-cuir-cognac.webp');
+  assert.equal(getCatalogProductCover('store-infoconnect', 'Switch PoE+ 8 Ports Métal Série 3'), '/products/switch-poe-8-ports.webp');
 });
 
 test('catalogue cover repair replaces only known demo placeholders', () => {
   const store = new TechBoutiqueStore(':memory:');
+  const versionBeforeRepair = store.catalogVersion;
   const uploadedCover = 'https://merchant.example/uploads/sac-cuir.jpg';
   store.products[0]!.images = [uploadedCover];
   store.products[1]!.images = ['https://picsum.photos/seed/incorrect/600/400'];
+  store.products[2]!.images = ['https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70'];
 
   store.ensureCatalogImages();
 
   assert.equal(store.products[0]!.images[0], uploadedCover);
   assert.match(store.products[1]!.images[0] ?? '', /^https:\/\/images\.unsplash\.com\//);
+  assert.notEqual(store.products[2]!.images[0], 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70');
+  assert.notEqual(store.catalogVersion, versionBeforeRepair);
 });
 
 test('rejects duplicate SKU / reference / barcode', () => {

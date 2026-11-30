@@ -449,18 +449,33 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   // Covers are only repaired when they are known demo placeholders. Merchant
   // uploads and production product photography remain untouched.
   ensureCatalogImages(): void {
+    const legacyCategoryFallbacks = [
+      'photo-1517336714731-489689fd1ca8',
+      'photo-1511707171634-5f897ff02aa9',
+      'photo-1523381210434-271e8be1f52b',
+      'photo-1544197150-b99a580bb7a8',
+      'photo-1556909114-f6e7ad7d3136',
+      'photo-1596462502278-27bfdc403348',
+      'photo-1517649763962-0c623066013b',
+    ];
     let changed = false;
     for (const p of this.products) {
       const currentCover = p.images?.[0] ?? '';
       const isDemoPlaceholder =
         !currentCover ||
         currentCover.includes('picsum.photos/') ||
-        currentCover.startsWith('/src/assets/images/');
+        currentCover.startsWith('/src/assets/images/') ||
+        legacyCategoryFallbacks.some((imageId) => currentCover.includes(imageId));
       if (!isDemoPlaceholder) continue;
       p.images = [getCatalogProductCover(p.storeId, p.name)];
       changed = true;
     }
-    if (changed) this.save();
+    if (changed) {
+      // The browser cache uses this version to know that its product cards must
+      // be refreshed; without it, a corrected cover can remain invisible.
+      this.bumpVersion();
+      this.save();
+    }
   }
 
   // M10 — Regenerate relevant demo covers, one per product family.
@@ -468,6 +483,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     for (const p of this.products) {
       p.images = [getCatalogProductCover(p.storeId, p.name)];
     }
+    this.bumpVersion();
     this.save();
     return this.products.length;
   }
@@ -695,13 +711,17 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   async attachPostgres(persistence: PostgresPersistence, options: { preferRemote?: boolean } = {}): Promise<void> {
     await persistence.initialize();
     const remote = await persistence.loadState();
+    this.remotePersistence = persistence;
     if (remote && options.preferRemote !== false) {
       this.hydrateFromState(remote);
+      // A durable catalogue can predate a seed/data migration. Repair only
+      // known demo placeholders after hydration, before serving the storefront.
+      this.ensureCatalogImages();
+      await this.flushRemoteSync();
     } else {
       // Initialisation explicite : ne pas masquer une erreur d'écriture.
       await persistence.saveState(this.buildPersistedState());
     }
-    this.remotePersistence = persistence;
   }
 
   private hydrateFromState(loaded: PersistedStoreState): void {
