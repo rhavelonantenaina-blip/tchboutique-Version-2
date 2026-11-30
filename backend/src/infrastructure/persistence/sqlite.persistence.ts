@@ -149,6 +149,9 @@ export function resolveDefaultDbPath(): string {
   if (isTestRun) {
     return ':memory:';
   }
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return '/tmp/techboutique.sqlite';
+  }
   return path.resolve(process.cwd(), 'data', 'techboutique.sqlite');
 }
 
