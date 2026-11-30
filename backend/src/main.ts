@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import 'reflect-metadata';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
