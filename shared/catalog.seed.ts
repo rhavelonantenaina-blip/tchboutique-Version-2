@@ -23,6 +23,92 @@ export const STORE_IMAGES = {
   medialearn: '/src/assets/images/store_digital_medialearn_1794860621599.jpg',
 };
 
+/** Curated product photography: each demo cover matches its product family. */
+const PRODUCT_COVER_IMAGES = {
+  fashion: [
+    'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1598032895397-b9472444bf93?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1610652492500-ded49ceeb378?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1617137968427-85924c800a22?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=1200&q=85',
+  ],
+  shoes: [
+    'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?auto=format&fit=crop&w=1200&q=85',
+  ],
+  computing: [
+    'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1527814050087-3793815479db?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=1200&q=85',
+  ],
+  network: [
+    'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1551703599-6b3e8379aa8c?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=1200&q=85',
+  ],
+  digital: [
+    'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1456324504439-367cee3b3c32?auto=format&fit=crop&w=1200&q=85',
+  ],
+  learning: [
+    'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=1200&q=85',
+    'https://images.unsplash.com/photo-1516321310764-8d7c20b6b3d7?auto=format&fit=crop&w=1200&q=85',
+  ],
+} as const;
+
+/** Deterministic, relevant cover image for a seeded product. */
+export function getCatalogProductCover(storeId: string, productName: string): string {
+  const name = productName.toLocaleLowerCase('fr-FR');
+  const coverGroup =
+    storeId === 'store-modastyle' ? 'fashion'
+      : storeId === 'store-urbanshoes' ? 'shoes'
+        : storeId === 'store-technova' ? 'computing'
+          : storeId === 'store-infoconnect' ? 'network'
+            : storeId === 'store-digimedia' ? 'digital'
+              : 'learning';
+  const covers = PRODUCT_COVER_IMAGES[coverGroup];
+  const coverIndex =
+    coverGroup === 'fashion'
+      ? name.includes('robe') || name.includes('tunique') ? 1
+        : name.includes('chemisier') ? 2
+          : name.includes('chemise') || name.includes('polo') ? 3
+            : name.includes('chino') || name.includes('casquette') ? 4
+              : name.includes('sac') || name.includes('portefeuille') ? 5
+                : 0
+      : coverGroup === 'shoes'
+        ? name.includes('runner') ? 1
+          : name.includes('basket') ? 2
+            : name.includes('derby') || name.includes('mocassin') || name.includes('bottine') ? 3
+              : 0
+        : coverGroup === 'computing'
+          ? name.includes('moniteur') || name.includes('mini-pc') || name.includes('station mobile') ? 1
+            : name.includes('clavier') ? 2
+              : name.includes('souris') ? 3
+                : name.includes('ssd') || name.includes('hub') ? 4
+                  : 0
+          : coverGroup === 'network'
+            ? name.includes('switch') || name.includes('pare-feu') ? 1
+              : name.includes('cordon') ? 2
+                : name.includes('caméra') ? 3
+                  : 0
+            : coverGroup === 'digital'
+              ? name.includes('playbook') || name.includes('modèles') || name.includes('audit') ? 1
+                : name.includes('kit') || name.includes('recueil') ? 2
+                  : 0
+              : name.includes('atelier') ? 1
+                : name.includes('abonnement') || name.includes('licence') ? 2
+                  : 0;
+  return covers[coverIndex]!;
+}
+
 export const INITIAL_STORES: Store[] = [
   {
     id: 'store-modastyle',
@@ -901,7 +987,7 @@ function buildCatalogEntities(): {
         published: true,
         marketplaceVisible: true,
         channels: ALL_CHANNELS,
-        images: [spec.image, STORE_IMAGES.hero],
+        images: [getCatalogProductCover(spec.storeId, `${prefix}${suffix}`)],
         attributes: {
           marque: brand,
           categorie: category.name,

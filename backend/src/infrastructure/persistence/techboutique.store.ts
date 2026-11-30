@@ -135,6 +135,7 @@ import {
   INITIAL_STOCK,
   INITIAL_STORES,
   INITIAL_VARIANTS,
+  getCatalogProductCover,
 } from '../../../../shared/catalog.seed.ts';
 import {
   hashPassword,
@@ -445,41 +446,27 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     this.ensureCatalogImages();
   }
 
-  // M10 — Images catalogue par catégorie (fallback déterministe)
+  // Covers are only repaired when they are known demo placeholders. Merchant
+  // uploads and production product photography remain untouched.
   ensureCatalogImages(): void {
-    const byCat: Record<string, string> = {
-      informatique: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70',
-      telephone: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=600&q=70',
-      mode: 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&q=70',
-      reseau: 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?w=600&q=70',
-      maison: 'https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=600&q=70',
-      beaute: 'https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=600&q=70',
-      sport: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=600&q=70',
-    };
     let changed = false;
-    const forceVariety = (process.env.SEED_MODE ?? 'mock').toLowerCase() !== 'real';
     for (const p of this.products) {
-      if (p.images?.length && !forceVariety) continue;
-      const cat = this.categories.find((c) => c.id === p.categoryId);
-      const slug = (cat?.slug ?? '').toLowerCase();
-      const key = Object.keys(byCat).find((k) => slug.includes(k));
-      // En mode démo, chaque article reçoit une image unique (picsum déterministe)
-      // pour un rendu attractif ; en mode réel, on ne remplit que les vides.
-      const url = forceVariety
-        ? `https://picsum.photos/seed/${encodeURIComponent(p.id)}/600/400`
-        : key
-          ? byCat[key]
-          : `https://picsum.photos/seed/${encodeURIComponent(p.id)}/600/400`;
-      p.images = [url];
+      const currentCover = p.images?.[0] ?? '';
+      const isDemoPlaceholder =
+        !currentCover ||
+        currentCover.includes('picsum.photos/') ||
+        currentCover.startsWith('/src/assets/images/');
+      if (!isDemoPlaceholder) continue;
+      p.images = [getCatalogProductCover(p.storeId, p.name)];
       changed = true;
     }
     if (changed) this.save();
   }
 
-  // M10 — Régénération forcée des images (démo) : une image unique par article
+  // M10 — Regenerate relevant demo covers, one per product family.
   regenerateCatalogImages(): number {
     for (const p of this.products) {
-      p.images = [`https://picsum.photos/seed/${encodeURIComponent(p.id + (p.images?.[0] ? 'v2' : ''))}/600/400`];
+      p.images = [getCatalogProductCover(p.storeId, p.name)];
     }
     this.save();
     return this.products.length;
@@ -603,16 +590,16 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         updatedAt: now,
       } as unknown as Product);
     };
-    make('modastyle-fianarantsoa', 'T-shirt coton premium', mode.id, 15000, 'ModaStyle', 'https://picsum.photos/seed/tshirt/600/400');
-    make('modastyle-fianarantsoa', 'Sac à main cuir', mode.id, 45000, 'ModaStyle', 'https://picsum.photos/seed/sac/600/400');
-    make('urban-shoes-analakely', 'Baskets running', chaussures.id, 89000, 'Urban', 'https://picsum.photos/seed/baskets/600/400');
-    make('urban-shoes-analakely', 'Sandales été', chaussures.id, 25000, 'Urban', 'https://picsum.photos/seed/sandales/600/400');
-    make('technova-informatique', 'Ordinateur portable 14 pouces', info.id, 1200000, 'TechNova', 'https://picsum.photos/seed/laptop/600/400');
-    make('technova-informatique', 'Imprimante laser', info.id, 350000, 'TechNova', 'https://picsum.photos/seed/imprimante/600/400');
-    make('infoconnect-tana', 'Routeur Wi-Fi 6', reseau.id, 180000, 'InfoConnect', 'https://picsum.photos/seed/routeur/600/400');
-    make('infoconnect-tana', 'Caméra IP 1080p', reseau.id, 95000, 'InfoConnect', 'https://picsum.photos/seed/camera/600/400');
-    make('digimedia-store', 'Guide PDF Marketing', ebooks.id, 5000, 'DigiMedia', 'https://picsum.photos/seed/ebook/600/400');
-    make('medialearn-digital', 'Formation vidéo complète', formations.id, 75000, 'MediaLearn', 'https://picsum.photos/seed/formation/600/400');
+    make('modastyle-fianarantsoa', 'T-shirt coton premium', mode.id, 15000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'T-shirt coton premium'));
+    make('modastyle-fianarantsoa', 'Sac à main cuir', mode.id, 45000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'Sac à main cuir'));
+    make('urban-shoes-analakely', 'Baskets running', chaussures.id, 89000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Baskets running'));
+    make('urban-shoes-analakely', 'Sandales été', chaussures.id, 25000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Sandales été'));
+    make('technova-informatique', 'Ordinateur portable 14 pouces', info.id, 1200000, 'TechNova', getCatalogProductCover('store-technova', 'Ordinateur portable 14 pouces'));
+    make('technova-informatique', 'Imprimante laser', info.id, 350000, 'TechNova', getCatalogProductCover('store-technova', 'Imprimante laser'));
+    make('infoconnect-tana', 'Routeur Wi-Fi 6', reseau.id, 180000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Routeur Wi-Fi 6'));
+    make('infoconnect-tana', 'Caméra IP 1080p', reseau.id, 95000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Caméra IP 1080p'));
+    make('digimedia-store', 'Guide PDF Marketing', ebooks.id, 5000, 'DigiMedia', getCatalogProductCover('store-digimedia', 'Guide PDF Marketing'));
+    make('medialearn-digital', 'Formation vidéo complète', formations.id, 75000, 'MediaLearn', getCatalogProductCover('store-medialearn', 'Formation vidéo complète'));
     this.bumpVersion();
     this.save();
   }
