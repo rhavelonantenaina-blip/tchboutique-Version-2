@@ -7835,4 +7835,4 @@ this.posSessions = loaded.posSessions;
   }
 }
 
-export const dbStore = new TechBoutiqueStore();
+export const dbStore = new TechBoutiqueStore(process.env.DB_PATH === ':memory:' ? ':memory:' : undefined);
