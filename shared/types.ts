@@ -1479,6 +1479,7 @@ export interface DigitalAsset {
   mimeType: string;
   size: number;
   contentBase64: string;
+  storageKey?: string;
   createdAt: string;
 }
 export interface DigitalEntitlement {

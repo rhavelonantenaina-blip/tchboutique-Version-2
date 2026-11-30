@@ -2833,8 +2833,8 @@ export function createApiRouter() {
   });
 
   // M00 — Médias sécurisés (admin upload, client download sur paiement)
-  router.post('/media', staffAuthGuard, requirePermissions('media.manage'), (req: AuthenticatedRequest, res) => {
-    const result = dbStore.addMediaAsset(req.staffUser!, {
+  router.post('/media', staffAuthGuard, requirePermissions('media.manage'), async (req: AuthenticatedRequest, res) => {
+    const result = await dbStore.addMediaAsset(req.staffUser!, {
       storeId: String(req.body?.storeId ?? ''),
       productId: req.body?.productId ? String(req.body.productId) : undefined,
       type: (['VIDEO', 'PDF', 'FORMATION'].includes(String(req.body?.type)) ? String(req.body.type) : 'PDF') as 'VIDEO' | 'PDF' | 'FORMATION',

@@ -5804,16 +5804,26 @@ this.posSessions = loaded.posSessions;
     return { ok: true };
   }
 
-  addMediaAsset(
+  async addMediaAsset(
     actor: PublicStaffUser,
     input: { storeId: string; productId?: string; type: MediaAsset['type']; title: string; fileName: string; mimeType: string; contentBase64: string; requiresPayment?: boolean },
-  ): { ok: true; asset: MediaAsset } | { ok: false; error: string } {
+  ): Promise<{ ok: true; asset: MediaAsset } | { ok: false; error: string }> {
     if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(input.storeId)) {
       return { ok: false, error: 'Accès refusé à cette boutique.' };
     }
     if (!input.contentBase64) return { ok: false, error: 'Fichier requis.' };
     const safe = this.fileSafety(input.mimeType, input.contentBase64);
     if (!safe.ok) return { ok: false, error: safe.error };
+    const { getStorage, newStorageKey } = await import('../../infrastructure/storage/object-storage.ts');
+    const store = getStorage();
+    let storageKey: string | undefined;
+    let contentBase64 = input.contentBase64;
+    if (store) {
+      const buf = Buffer.from(input.contentBase64, 'base64');
+      storageKey = newStorageKey('media', input.fileName);
+      await store.put(storageKey, buf, input.mimeType);
+      contentBase64 = '';
+    }
     const asset: MediaAsset & { contentBase64: string } = {
       id: `med-${crypto.randomUUID().slice(0, 8)}`,
       storeId: input.storeId,
