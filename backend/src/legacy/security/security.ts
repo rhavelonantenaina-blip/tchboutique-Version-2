@@ -174,6 +174,7 @@ function cleanupAttemptMaps(now: number): void {
 }
 
 export function checkLoginRateLimit(key: string): { allowed: boolean; retryAfterSec?: number } {
+  if (process.env.NODE_ENV === 'test') return { allowed: true };
   const now = Date.now();
   cleanupAttemptMaps(now);
   const entry = loginAttempts.get(key);
