@@ -994,6 +994,9 @@ export function searchCatalog(
  * Even if metadata claims local SQLite/IndexedDB cache is synced,
  * force a snapshot sync whenever products, variants, or categories are empty.
  */
+/** Catalogue data may be read offline briefly, but must never become a permanent browser snapshot. */
+export const SNAPSHOT_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+
 export function shouldForceSnapshotSync(localCounts: {
   lastSyncedAt: string | null;
   productsCount: number;
@@ -1001,8 +1004,12 @@ export function shouldForceSnapshotSync(localCounts: {
   categoriesCount: number;
   remoteVersion?: string;
   localVersion?: string | null;
+  now?: number;
 }): boolean {
   if (!localCounts.lastSyncedAt) return true;
+  const syncedAt = Date.parse(localCounts.lastSyncedAt);
+  const now = localCounts.now ?? Date.now();
+  if (!Number.isFinite(syncedAt) || now - syncedAt >= SNAPSHOT_CACHE_MAX_AGE_MS) return true;
   if (localCounts.productsCount === 0) return true;
   if (localCounts.variantsCount === 0) return true;
   if (localCounts.categoriesCount === 0) return true;

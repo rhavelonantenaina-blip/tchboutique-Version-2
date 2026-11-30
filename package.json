@@ -21,6 +21,7 @@
     "provision:superadmin": "tsx backend/src/infrastructure/bootstrap/provision-superadmin.ts",
     "build:mobile": "VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://techboutique.mg} vite build --config frontend/vite.config.ts",
     "android:sync": "npm run build:mobile && cap sync android",
+    "sync:clients": "npm run build && npm run android:sync",
     "android:open": "cap open android",
     "android:build": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "android:bundle": "npm run android:sync && cd android && ./gradlew bundleRelease",

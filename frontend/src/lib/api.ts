@@ -59,6 +59,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     ...options,
     headers,
     credentials: 'include',
+    // Dynamic catalogue, stock, price and account calls must never be served
+    // from the browser HTTP cache. IndexedDB handles the intentional 5-minute
+    // offline snapshot window instead.
+    cache: 'no-store',
   });
 
   if (res.status === 401) {

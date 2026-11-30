@@ -71,8 +71,19 @@ test('Critical sync fix: forces snapshot sync when local metadata exists but pro
       productsCount: 140,
       variantsCount: 196,
       categoriesCount: 68,
+      now: Date.parse('2026-11-16T10:04:59.999Z'),
     }),
     false,
+  );
+  assert.equal(
+    shouldForceSnapshotSync({
+      lastSyncedAt: '2026-11-16T10:00:00.000Z',
+      productsCount: 140,
+      variantsCount: 196,
+      categoriesCount: 68,
+      now: Date.parse('2026-11-16T10:05:00.000Z'),
+    }),
+    true,
   );
 
   let remoteFetchCalled = 0;

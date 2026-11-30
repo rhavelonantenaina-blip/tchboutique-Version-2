@@ -36,6 +36,20 @@ le keystore et `keystore.properties` restent exclus du dépôt.
 npm run android:sync
 ```
 
+## Synchroniser web et Android
+
+Les deux applications utilisent le même frontend React, les mêmes types partagés
+et la même API. À chaque mise à jour, lancez la commande unique ci-dessous avec
+l’URL HTTPS de l’API de production :
+
+```bash
+VITE_API_BASE_URL="https://api.votre-domaine.mg" npm run sync:clients
+```
+
+Elle reconstruit le web puis copie la même version fonctionnelle dans Android.
+L’API autorise explicitement l’origine sécurisée Capacitor (`https://localhost`),
+sans ouvrir le CORS à tous les domaines.
+
 ## 4. Ouvrir dans Android Studio
 
 ```bash

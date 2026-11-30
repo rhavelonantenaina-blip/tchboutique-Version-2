@@ -274,9 +274,17 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
 export function explicitCors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
   const isProd = process.env.NODE_ENV === 'production';
+  // Capacitor Android is served from this secure local origin. Keep the list
+  // explicit: native clients share the API with the web app without opening
+  // CORS to arbitrary websites.
+  const capacitorOrigins = (process.env.CAPACITOR_ALLOWED_ORIGINS ?? 'https://localhost,capacitor://localhost')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
   const allowedOrigins = new Set(
     [
       process.env.APP_URL,
+      ...capacitorOrigins,
       ...(isProd
         ? []
         : [

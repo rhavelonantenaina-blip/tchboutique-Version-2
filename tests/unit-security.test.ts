@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
+import { explicitCors } from '../backend/src/legacy/security/security.ts';
+
+test('Capacitor Android origin is explicitly allowed by CORS', () => {
+  const headers = new Map<string, string>();
+  let continued = false;
+  const response = {
+    setHeader(name: string, value: string) { headers.set(name, value); },
+    status() { return this; },
+    end() { return this; },
+  };
+
+  explicitCors(
+    { headers: { origin: 'https://localhost' }, method: 'GET' } as never,
+    response as never,
+    () => { continued = true; },
+  );
+
+  assert.equal(headers.get('Access-Control-Allow-Origin'), 'https://localhost');
+  assert.equal(headers.get('Access-Control-Allow-Credentials'), 'true');
+  assert.equal(continued, true);
+});
 
 // ============================================================================
 // UNIT-T01: Create valid unit

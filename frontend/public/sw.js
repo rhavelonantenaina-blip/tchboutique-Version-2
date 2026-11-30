@@ -1,8 +1,34 @@
-const CACHE = 'techboutique-v1';
+const CACHE = 'techboutique-v2';
+const CACHE_MAX_AGE_MS = 5 * 60 * 1000;
 const PRECACHE = ['/', '/index.html'];
 
+async function cacheResponse(cache, request, response) {
+  const headers = new Headers(response.headers);
+  headers.set('x-techboutique-cached-at', String(Date.now()));
+  await cache.put(request, new Response(await response.clone().blob(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  }));
+}
+
+async function getFreshCache(cache, request) {
+  const cached = await cache.match(request);
+  const cachedAt = Number(cached?.headers.get('x-techboutique-cached-at'));
+  if (!cached || !Number.isFinite(cachedAt) || Date.now() - cachedAt >= CACHE_MAX_AGE_MS) {
+    if (cached) await cache.delete(request);
+    return undefined;
+  }
+  return cached;
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).catch(() => undefined));
+  event.waitUntil(caches.open(CACHE).then(async (cache) => {
+    await Promise.all(PRECACHE.map(async (url) => {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (response.ok) await cacheResponse(cache, url, response);
+    }));
+  }).catch(() => undefined));
   self.skipWaiting();
 });
 
@@ -21,12 +47,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
   // Stratégie stale-while-revalidate pour les ressources statiques.
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await getFreshCache(cache, req);
       const fetchPromise = fetch(req)
         .then((res) => {
           if (res && res.status === 200 && (url.origin === self.location.origin)) {
-            const clone = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, clone));
+            void cacheResponse(cache, req, res);
           }
           return res;
         })
