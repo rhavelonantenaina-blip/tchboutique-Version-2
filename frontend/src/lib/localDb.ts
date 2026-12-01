@@ -107,40 +107,24 @@ export async function syncCatalogWithLocalCache(
 ): Promise<{ snapshot: CatalogSnapshot; source: 'remote' | 'local-cache' }> {
   const local = await readLocalSnapshot();
 
-  const needsSync =
-    forceRefresh ||
-    shouldForceSnapshotSync({
+  // A live marketplace must never show a previously cached empty catalogue
+  // while the API is reachable. The cache remains a short, five-minute offline
+  // fallback only; every online opening gets the current stock and products.
+  try {
+    const remote = normalizeCatalogSnapshot(await fetchRemoteSnapshot());
+    await writeLocalSnapshot(remote);
+    return { snapshot: remote, source: 'remote' };
+  } catch (remoteError) {
+    const cacheExpired = shouldForceSnapshotSync({
       lastSyncedAt: local?.lastSyncedAt ?? null,
       productsCount: local?.snapshot?.products?.length ?? 0,
       variantsCount: local?.snapshot?.variants?.length ?? 0,
       categoriesCount: local?.snapshot?.categories?.length ?? 0,
       localVersion: local?.snapshot?.version ?? null,
     });
-
-  if (!needsSync && local?.snapshot) {
-    // Background refresh check without blocking initial render
-    void fetchRemoteSnapshot()
-        .then(async (remote) => {
-          const safeRemote = normalizeCatalogSnapshot(remote);
-        if (
-          shouldForceSnapshotSync({
-            lastSyncedAt: local.lastSyncedAt,
-            productsCount: local.snapshot?.products?.length ?? 0,
-            variantsCount: local.snapshot?.variants?.length ?? 0,
-            categoriesCount: local.snapshot?.categories?.length ?? 0,
-            localVersion: local.snapshot?.version ?? null,
-            remoteVersion: safeRemote.version,
-          })
-        ) {
-          await writeLocalSnapshot(safeRemote);
-        }
-      })
-      .catch(() => undefined);
-
-    return { snapshot: local.snapshot, source: 'local-cache' };
+    if (!forceRefresh && local?.snapshot && !cacheExpired) {
+      return { snapshot: local.snapshot, source: 'local-cache' };
+    }
+    throw remoteError;
   }
-
-  const remote = normalizeCatalogSnapshot(await fetchRemoteSnapshot());
-  await writeLocalSnapshot(remote);
-  return { snapshot: remote, source: 'remote' };
 }
