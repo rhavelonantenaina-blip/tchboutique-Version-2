@@ -17,7 +17,7 @@ backend NestJS déployé (doit être autorisée dans le CORS `APP_URL` du serveu
 
 ```bash
 cp .env.mobile.example .env.mobile
-# éditer VITE_API_BASE_URL="https://api.techboutique.mg"
+# Laisser l’URL Vercel, ou la remplacer par votre domaine Vercel de production.
 ```
 
 ## 2. Générer le projet Android (une fois)
@@ -43,7 +43,7 @@ et la même API. À chaque mise à jour, lancez la commande unique ci-dessous av
 l’URL HTTPS de l’API de production :
 
 ```bash
-VITE_API_BASE_URL="https://api.votre-domaine.mg" npm run sync:clients
+VITE_API_BASE_URL="https://tchboutique-version-2-9rci.vercel.app" npm run sync:clients
 ```
 
 Elle reconstruit le web puis copie la même version fonctionnelle dans Android.
