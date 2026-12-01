@@ -4,24 +4,25 @@ import type { CatalogSnapshot, Category } from '../../../shared/types.ts';
 import { buildSearchUrl } from '../lib/router.ts';
 
 interface CategoryMegaMenuProps {
-  snapshot: CatalogSnapshot;
+  snapshot: CatalogSnapshot | null | undefined;
   onNavigate: (url: string) => void;
 }
 
 export function CategoryMegaMenu({ snapshot, onNavigate }: CategoryMegaMenuProps) {
   const [open, setOpen] = useState(false);
   const [activeRoot, setActiveRoot] = useState<string | null>(null);
+  const categories = Array.isArray(snapshot?.categories) ? snapshot.categories : [];
 
   const roots = useMemo(
     () =>
-      snapshot.categories
+      categories
         .filter((c) => c.level === 0 && c.status === 'active')
         .sort((a, b) => a.order - b.order),
-    [snapshot.categories],
+    [categories],
   );
 
   const childrenOf = (rootId: string): Category[] =>
-    snapshot.categories
+    categories
       .filter((c) => c.parentId === rootId && c.status === 'active')
       .sort((a, b) => a.order - b.order);
 

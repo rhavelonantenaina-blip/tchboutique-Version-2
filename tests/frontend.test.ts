@@ -24,7 +24,7 @@ import {
   INITIAL_STORES,
   INITIAL_VARIANTS,
 } from '../shared/catalog.seed.ts';
-import { syncCatalogWithLocalCache } from '../frontend/src/lib/localDb.ts';
+import { normalizeCatalogSnapshot, syncCatalogWithLocalCache } from '../frontend/src/lib/localDb.ts';
 import { buildSearchUrl, parseRoute } from '../frontend/src/lib/router.ts';
 import { getStoreTheme } from '../frontend/src/lib/storeTheme.ts';
 import { getCategoryThemeVariables, resolvePrimaryCategoryForStore } from '../frontend/src/hooks/useStoreTheme.ts';
@@ -104,6 +104,26 @@ test('Critical sync fix: forces snapshot sync when local metadata exists but pro
   assert.equal(remoteFetchCalled, 1);
   assert.equal(result.source, 'remote');
   assert.equal(result.snapshot.products.length, 140);
+});
+
+test('Catalog recovery normalizes an incomplete browser snapshot before any component can call filter()', () => {
+  const normalized = normalizeCatalogSnapshot({
+    version: 'legacy-cache',
+    generatedAt: '2026-11-30T22:00:00.000Z',
+    stores: undefined,
+    categories: undefined,
+    products: undefined,
+    variants: undefined,
+    stock: undefined,
+    settings: undefined,
+  } as never);
+
+  assert.deepEqual(normalized.categories, []);
+  assert.deepEqual(normalized.products, []);
+  assert.deepEqual(normalized.variants, []);
+  assert.deepEqual(normalized.stores, []);
+  assert.deepEqual(normalized.stock, []);
+  assert.equal(normalized.settings.hideOutOfStock, false);
 });
 
 test('Marketplace search supports accent-insensitive, multi-word, exact SKU/barcode priority, and typo tolerance', () => {
