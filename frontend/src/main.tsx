@@ -30,7 +30,17 @@ createRoot(document.getElementById('root')!).render(<App />);
 
 if (import.meta.env.PROD && !Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/service-worker.js').catch(() => {
+    void (async () => {
+      // `/sw.js` belonged to an older release and can pin an obsolete Vite
+      // bundle after deployment. Remove it before keeping the current worker.
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registrations
+          .filter((registration) => registration.active?.scriptURL.endsWith('/sw.js'))
+          .map((registration) => registration.unregister()),
+      );
+      await navigator.serviceWorker.register('/service-worker.js');
+    })().catch(() => {
       // The online storefront remains available if offline installation fails.
     });
   });
