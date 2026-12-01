@@ -15,7 +15,24 @@ function getCookie(name: string): string | null {
  * Set VITE_API_BASE_URL for the Android/mobile build, which runs from a local
  * Capacitor origin and must reach the backend over HTTPS (e.g. https://api.t boutique.mg).
  */
-const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
+function resolveApiBaseUrl(value: string | undefined): string {
+  const raw = value?.trim() ?? '';
+  if (!raw) return '';
+
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+    // Reject accidentally pasted commands such as
+    // `https://example.com npm run sync:clients`; they must fall back to the
+    // current Vercel origin rather than turning an API call into a SPA route.
+    if (/\s/.test(raw)) return '';
+    return `${url.origin}${url.pathname.replace(/\/$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL as string | undefined);
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}/api/v1${path}`;
