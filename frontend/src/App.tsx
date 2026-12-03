@@ -15,6 +15,7 @@ import { B2BPortalView } from './components/B2BPortalView.tsx';
 import { CartDrawer, type CartItem } from './components/CartDrawer.tsx';
 import { CategoryMegaMenu } from './components/CategoryMegaMenu.tsx';
 import { AnimatedBackground } from './components/AnimatedBackground.tsx';
+import { getStoredStaffToken, setAuthToken } from './lib/api.ts';
 import { AntiCopyGuard } from './components/AntiCopyGuard.tsx';
 import { InstallPrompt } from './components/InstallPrompt.tsx';
 import { ClientAccountView } from './components/ClientAccountView.tsx';
@@ -186,6 +187,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setAuthToken(getStoredStaffToken());
     let cancelled = false;
     void (async () => {
       await Promise.allSettled([

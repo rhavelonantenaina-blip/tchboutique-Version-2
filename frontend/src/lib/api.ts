@@ -43,6 +43,20 @@ let clientBearerToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
   bearerToken = token;
+  try {
+    if (token) localStorage.setItem('tb_staff_token', token);
+    else localStorage.removeItem('tb_staff_token');
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+export function getStoredStaffToken(): string | null {
+  try {
+    return localStorage.getItem('tb_staff_token');
+  } catch {
+    return null;
+  }
 }
 
 export function setClientAuthToken(token: string | null): void {
