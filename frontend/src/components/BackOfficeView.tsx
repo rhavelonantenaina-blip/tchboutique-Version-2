@@ -96,7 +96,7 @@ interface BackOfficeViewProps {
   staffUser: PublicStaffUser | null;
   initialSection?: string;
   onAuthenticated: (user: PublicStaffUser) => void;
-  onLogout: () => void;
+  onLogout: (warning?: string) => void;
   onExitToStorefront?: () => void;
   onRefreshSnapshot: () => Promise<void>;
 }
@@ -375,9 +375,15 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   }
 
   async function handleLogout() {
-    await apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
-    setAuthToken(null);
-    onLogout();
+    let warning: string | undefined;
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch (error) {
+      warning = error instanceof Error ? error.message : 'La révocation de la session a échoué.';
+    } finally {
+      setAuthToken(null);
+      onLogout(warning);
+    }
   }
 
   const isSuperadmin = staffUser.role === 'SUPERADMIN';

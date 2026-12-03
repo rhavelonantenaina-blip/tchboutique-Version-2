@@ -41,6 +41,7 @@ import {
 } from '../../../../shared/types.ts';
 import {
   checkLoginRateLimit,
+  clearStaffSessionCookies,
   clearLoginFailures,
   createClientAuthGuard,
   createSlidingWindowRateLimiter,
@@ -1511,19 +1512,26 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/auth/logout', (req, res) => {
+  router.post('/auth/logout', async (req, res) => {
     const cookies = parseCookies(req.headers.cookie);
     const token = req.headers.authorization?.startsWith('Bearer ')
       ? req.headers.authorization.slice(7).trim()
       : cookies.tb_session;
-    if (token) {
-      const payload = verifySessionToken(token);
-      if (payload?.sessionId) {
-        dbStore.revokeStaffSession(payload.sessionId);
+    try {
+      if (token) {
+        const payload = verifySessionToken(token);
+        if (payload?.sessionId) {
+          dbStore.revokeStaffSession(payload.sessionId);
+          await dbStore.flushRemoteSync();
+        }
       }
+    } catch (error) {
+      console.error('[auth] Staff logout revocation failed:', error);
+      clearStaffSessionCookies(res);
+      res.status(503).json({ error: 'Session locale fermée, mais la révocation serveur a échoué. Réessayez lorsque la connexion sera rétablie.' });
+      return;
     }
-    res.clearCookie('tb_session', { path: '/' });
-    res.clearCookie('tb_csrf', { path: '/' });
+    clearStaffSessionCookies(res);
     res.json({ ok: true });
   });
 

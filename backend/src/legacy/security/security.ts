@@ -251,6 +251,16 @@ export interface ClientAuthenticatedRequest extends Request {
   authTransport?: 'bearer' | 'cookie';
 }
 
+export function clearStaffSessionCookies(res: Response): void {
+  const cookieOptions = {
+    path: '/',
+    sameSite: 'lax' as const,
+    secure: process.env.NODE_ENV === 'production',
+  };
+  res.clearCookie('tb_session', { ...cookieOptions, httpOnly: true });
+  res.clearCookie('tb_csrf', { ...cookieOptions, httpOnly: false });
+}
+
 export function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');

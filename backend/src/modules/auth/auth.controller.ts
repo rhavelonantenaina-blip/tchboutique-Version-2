@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { parseCookies } from '../../legacy/security/security.ts';
+import { clearStaffSessionCookies, parseCookies } from '../../legacy/security/security.ts';
 import { AuthService } from './auth.service.ts';
 import { StaffLoginDto } from './dto/staff-login.dto.ts';
 
@@ -28,9 +28,20 @@ export class AuthController {
 
   @Post('logout')
   async logout(@Req() request: Request, @Res() response: Response): Promise<void> {
-    await this.authService.logout(this.readToken(request));
-    response.clearCookie('tb_session', { path: '/' });
-    response.clearCookie('tb_csrf', { path: '/' });
+    let revocationFailed = false;
+    try {
+      await this.authService.logout(this.readToken(request));
+    } catch (error) {
+      revocationFailed = true;
+      console.error('[auth] Staff logout revocation failed:', error);
+    } finally {
+      clearStaffSessionCookies(response);
+    }
+
+    if (revocationFailed) {
+      response.status(503).json({ error: 'Session locale fermée, mais la révocation serveur a échoué. Réessayez lorsque la connexion sera rétablie.' });
+      return;
+    }
     response.status(200).json({ ok: true });
   }
 

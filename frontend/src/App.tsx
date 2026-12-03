@@ -54,6 +54,7 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<PublicStaffUser | null>(null);
   const [staffLoading, setStaffLoading] = useState(true);
+  const [staffLogoutNotice, setStaffLogoutNotice] = useState<string | null>(null);
   const [clientAccount, setClientAccount] = useState<PublicClientAccount | null>(null);
   const [clientCustomer, setClientCustomer] = useState<Customer | null>(null);
 
@@ -233,8 +234,9 @@ export default function App() {
     }
   }, [navigate, route]);
 
-  const handleStaffLogout = useCallback(() => {
+  const handleStaffLogout = useCallback((warning?: string) => {
     setStaffUser(null);
+    setStaffLogoutNotice(warning ?? null);
     navigate('/');
   }, [navigate]);
 
@@ -374,6 +376,21 @@ export default function App() {
   const canAccessBackOffice = !!staffUser && staffUser.role !== 'CASHIER';
   const staffPortalUrl = staffUser ? staffPortalPath(staffUser.role) : '/admin';
 
+  const handleChangeStaffAccount = async () => {
+    let warning: string | undefined;
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch (error) {
+      warning = error instanceof Error ? error.message : 'La révocation de la session a échoué.';
+    } finally {
+      setAuthToken(null);
+      setStaffUser(null);
+      setStaffLogoutNotice(warning ?? null);
+      if (route.view === 'staff_portal') navigate(staffPortalPath(route.role));
+      else navigate('/login');
+    }
+  };
+
   const staffAccessView = (status: 'loading' | 'denied') => (
     <div className="mx-auto max-w-md px-6 py-20 text-center">
       <div className="tb-card p-8">
@@ -394,6 +411,15 @@ export default function App() {
             >
               {staffUser ? 'Ouvrir mon espace' : 'Aller à la connexion'}
             </button>
+            {staffUser && (
+              <button
+                type="button"
+                onClick={() => void handleChangeStaffAccount()}
+                className="tb-active-btn mt-3 rounded-xl px-5 py-2.5 text-xs font-semibold"
+              >
+                Changer de compte
+              </button>
+            )}
           </>
         )}
       </div>
@@ -732,6 +758,17 @@ export default function App() {
       )}
 
       <main className="flex-1">
+        {staffLogoutNotice && (
+          <div
+            role="alert"
+            className="mx-auto mt-4 flex max-w-3xl items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100"
+          >
+            <span>{staffLogoutNotice}</span>
+            <button type="button" onClick={() => setStaffLogoutNotice(null)} aria-label="Fermer l’avertissement">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {syncError ? (
           <div className="mx-auto max-w-xl px-6 py-16 text-center">
             <div className="tb-card p-8">
