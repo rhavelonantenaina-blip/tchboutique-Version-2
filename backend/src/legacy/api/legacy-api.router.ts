@@ -149,7 +149,7 @@ export function createApiRouter() {
   const router = express.Router();
   const staffAuthGuard = createStaffAuthGuard(
     (id) => dbStore.getPublicUserById(id),
-    (userId, sessionId) => dbStore.resolveStaffSession(userId, sessionId),
+    (userId, sessionId) => dbStore.resolveStaffSessionDurably(userId, sessionId),
   );
   const clientAuthGuard = createClientAuthGuard((id, sid) => dbStore.resolveClientSession(id, sid));
   const trackingGuard = (req: Parameters<typeof clientAuthGuard>[0], res: Parameters<typeof clientAuthGuard>[1], next: Parameters<typeof clientAuthGuard>[2]) => {

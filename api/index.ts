@@ -8,6 +8,9 @@ let appPromise: Promise<import('express').Express> | null = null;
 async function getApp() {
   if (!appPromise) {
     appPromise = (async () => {
+      if (process.env.NODE_ENV === 'production' && (process.env.SESSION_SECRET?.trim().length ?? 0) < 32) {
+        throw new Error('SESSION_SECRET must be configured in production with at least 32 characters.');
+      }
       if (process.env.NODE_ENV === 'production' && !shouldUsePostgres()) {
         throw new Error('PostgreSQL doit être configuré en production.');
       }

@@ -74,20 +74,22 @@ export class AuthService {
     };
   }
 
-  resolveAuthenticatedStaff(token: string | undefined): PublicStaffUser | null {
+  async resolveAuthenticatedStaff(token: string | undefined): Promise<PublicStaffUser | null> {
     if (!token) return null;
     const payload = verifySessionToken(token);
     if (!payload || payload.role === 'CLIENT') return null;
     const user = this.storeRepository.getPublicStaffUser(payload.userId);
-    if (!user || !user.active || !this.storeRepository.resolveStaffSession(payload.userId, payload.sessionId)) {
+    if (!user || !user.active || !(await this.storeRepository.resolveStaffSession(payload.userId, payload.sessionId))) {
       return null;
     }
     return user;
   }
 
-  logout(token: string | undefined): void {
+  async logout(token: string | undefined): Promise<void> {
     if (!token) return;
     const payload = verifySessionToken(token);
-    if (payload?.sessionId) this.storeRepository.revokeStaffSession(payload.sessionId);
+    if (!payload?.sessionId) return;
+    this.storeRepository.revokeStaffSession(payload.sessionId);
+    await this.storeRepository.flushRemoteSync();
   }
 }

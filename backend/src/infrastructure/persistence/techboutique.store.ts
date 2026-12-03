@@ -1687,6 +1687,14 @@ this.posSessions = loaded.posSessions;
     return true;
   }
 
+  async resolveStaffSessionDurably(userId: string, sessionId?: string): Promise<boolean> {
+    if (!sessionId) return false;
+    if (this.remotePersistence) {
+      return this.remotePersistence.hasActiveStaffSession(userId, sessionId);
+    }
+    return this.resolveStaffSession(userId, sessionId);
+  }
+
   revokeStaffSession(sessionId?: string): void {
     if (!sessionId) return;
     const sess = this.staffSessions.find((s) => s.id === sessionId);

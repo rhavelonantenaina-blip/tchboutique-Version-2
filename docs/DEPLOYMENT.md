@@ -27,9 +27,15 @@ fichier SQLite local : PostgreSQL est la seule persistance durable. L'absence
 ou l'indisponibilité de PostgreSQL arrête le serveur immédiatement.
 
 `SESSION_SECRET` (au moins 32 caractères) est également obligatoire avec
-PostgreSQL en production. Conserver une seule instance API tant que la
-persistance repose sur un instantané complet ; le passage à plusieurs instances
-exige ensuite des écritures PostgreSQL transactionnelles par entité.
+PostgreSQL en production. Le handler serverless applique aussi ce contrôle au
+démarrage : sans secret stable partagé par toutes les instances, l'API refuse
+de démarrer plutôt que d'émettre des sessions qui échouent sur une autre
+instance. La validité des sessions staff est vérifiée dans PostgreSQL, pas
+uniquement dans le cache mémoire du processus.
+
+Conserver une seule instance API tant que la persistance repose sur un
+instantané complet ; le passage à plusieurs instances exige ensuite des
+écritures PostgreSQL transactionnelles par entité.
 
 Ce guide couvre les 4 étapes de mise en production :
 

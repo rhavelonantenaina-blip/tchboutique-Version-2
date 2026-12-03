@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AuthService } from '../backend/src/modules/auth/auth.service.ts';
+import { PostgresPersistence } from '../backend/src/infrastructure/persistence/postgres.persistence.ts';
 import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
 import type { StoreRepository } from '../backend/src/infrastructure/persistence/store.repository.ts';
 
@@ -42,4 +43,24 @@ test('staff login waits for durable session persistence before succeeding', asyn
 
   assert.equal(flushed, true);
   assert.equal(result.ok, true);
+});
+
+test('staff session verification reads durable state when the process cache is stale', async () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const user = store.staffUsers.find((candidate) => candidate.role === 'SUPERADMIN' && candidate.active)!;
+  let revoked = false;
+  const persistence = {
+    initialize: async () => {},
+    loadState: async () => null,
+    saveState: async () => {},
+    hasActiveStaffSession: async (userId: string, sessionId: string) =>
+      userId === user.id && sessionId === 'persisted-session' && !revoked,
+  } as unknown as PostgresPersistence;
+
+  await store.attachPostgres(persistence);
+  assert.equal(store.resolveStaffSession(user.id, 'persisted-session'), false);
+  assert.equal(await store.resolveStaffSessionDurably(user.id, 'persisted-session'), true);
+
+  revoked = true;
+  assert.equal(await store.resolveStaffSessionDurably(user.id, 'persisted-session'), false);
 });

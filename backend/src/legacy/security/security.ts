@@ -313,9 +313,9 @@ export function explicitCors(req: Request, res: Response, next: NextFunction): v
 
 export function createStaffAuthGuard(
   findPublicUserById: (id: string) => PublicStaffUser | null,
-  resolveStaffSession?: (userId: string, sessionId?: string) => boolean,
+  resolveStaffSession?: (userId: string, sessionId?: string) => boolean | Promise<boolean>,
 ) {
-  return function staffAuthGuard(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  return async function staffAuthGuard(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     // Strictly ignore X-User-Id header to prevent spoofing
     const authHeader = req.headers.authorization;
     const cookies = parseCookies(req.headers.cookie);
@@ -336,13 +336,22 @@ export function createStaffAuthGuard(
     // A web session uses an HttpOnly cookie. A stale token left by an older
     // mobile/web build must not lock that browser out when its current cookie
     // is still valid. Prefer Bearer when it is valid, otherwise try the cookie.
-    const resolved = candidates.find(({ token, transport }) => {
-      const payload = verifySessionToken(token);
-      if (!payload || payload.role === 'CLIENT') return false;
-      const user = findPublicUserById(payload.userId);
-      if (!user || !user.active) return false;
-      return !resolveStaffSession || resolveStaffSession(payload.userId, payload.sessionId);
-    });
+    let resolved: (typeof candidates)[number] | undefined;
+    try {
+      for (const candidate of candidates) {
+        const payload = verifySessionToken(candidate.token);
+        if (!payload || payload.role === 'CLIENT') continue;
+        const user = findPublicUserById(payload.userId);
+        if (!user || !user.active) continue;
+        if (resolveStaffSession && !(await resolveStaffSession(payload.userId, payload.sessionId))) continue;
+        resolved = candidate;
+        break;
+      }
+    } catch (error) {
+      console.error('[auth] Staff session verification failed:', error);
+      res.status(503).json({ error: 'Vérification de la session temporairement indisponible.' });
+      return;
+    }
     if (!resolved) {
       res.status(401).json({ error: 'Session invalide, révoquée ou expirée.' });
       return;

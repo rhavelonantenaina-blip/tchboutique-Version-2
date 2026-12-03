@@ -32,8 +32,8 @@ export class StoreRepository {
     return dbStore.getPublicUserById(id);
   }
 
-  resolveStaffSession(userId: string, sessionId?: string): boolean {
-    return dbStore.resolveStaffSession(userId, sessionId);
+  resolveStaffSession(userId: string, sessionId?: string): Promise<boolean> {
+    return dbStore.resolveStaffSessionDurably(userId, sessionId);
   }
 
   revokeStaffSession(sessionId?: string): void {

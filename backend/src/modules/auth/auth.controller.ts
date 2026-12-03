@@ -27,16 +27,16 @@ export class AuthController {
   }
 
   @Post('logout')
-  logout(@Req() request: Request, @Res() response: Response): void {
-    this.authService.logout(this.readToken(request));
+  async logout(@Req() request: Request, @Res() response: Response): Promise<void> {
+    await this.authService.logout(this.readToken(request));
     response.clearCookie('tb_session', { path: '/' });
     response.clearCookie('tb_csrf', { path: '/' });
     response.status(200).json({ ok: true });
   }
 
   @Get('me')
-  getMe(@Req() request: Request, @Res() response: Response): void {
-    const user = this.authService.resolveAuthenticatedStaff(this.readToken(request));
+  async getMe(@Req() request: Request, @Res() response: Response): Promise<void> {
+    const user = await this.authService.resolveAuthenticatedStaff(this.readToken(request));
     if (!user) {
       response.status(401).json({ error: 'Session invalide ou expirée.' });
       return;

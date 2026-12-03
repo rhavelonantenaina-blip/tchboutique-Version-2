@@ -21,17 +21,20 @@ function readStaffTokens(req: AuthenticatedRequest): Array<{ token: string; tran
  */
 @Injectable()
 export class StaffAuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const candidates = readStaffTokens(req);
     if (candidates.length === 0) throw new UnauthorizedException('Session authentifiée requise.');
 
-    const resolved = candidates.find((candidate) => {
+    let resolved: (typeof candidates)[number] | undefined;
+    for (const candidate of candidates) {
       const payload = verifySessionToken(candidate.token);
-      if (!payload || payload.role === 'CLIENT') return false;
+      if (!payload || payload.role === 'CLIENT') continue;
       const user = dbStore.getPublicUserById(payload.userId);
-      return Boolean(user?.active && dbStore.resolveStaffSession(payload.userId, payload.sessionId));
-    });
+      if (!user?.active || !(await dbStore.resolveStaffSessionDurably(payload.userId, payload.sessionId))) continue;
+      resolved = candidate;
+      break;
+    }
     if (!resolved) throw new UnauthorizedException('Session invalide, révoquée ou expirée.');
 
     const payload = verifySessionToken(resolved.token)!;

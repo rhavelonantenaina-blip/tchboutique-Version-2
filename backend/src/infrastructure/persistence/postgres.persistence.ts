@@ -310,6 +310,14 @@ export class PostgresPersistence {
     };
   }
 
+  async hasActiveStaffSession(userId: string, sessionId: string): Promise<boolean> {
+    const row = await this.db.rawOne<{ id: string }>(
+      'SELECT id FROM tb_staff_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL LIMIT 1',
+      [sessionId, userId],
+    );
+    return row !== undefined;
+  }
+
   async saveState(state: PersistedStoreState): Promise<void> {
     const client = await this.db.getClient();
     try {
