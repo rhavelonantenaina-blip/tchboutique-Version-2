@@ -64,12 +64,12 @@ import {
   type AuthenticatedRequest,
   type ClientAuthenticatedRequest,
 } from '../security/security.ts';
+import { IdempotencyStore } from '../../modules/legacy/idempotency-store.ts';
 
 // ============================================================================
 // Idempotence helper (TECH-PRODUCT — Idempotency-Key)
 // ============================================================================
-const idempotencyCache = new Map<string, { status: number; body: unknown; createdAt: number }>();
-const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const idempotencyStore = new IdempotencyStore();
 
 function getIdempotencyKey(req: express.Request): string | null {
   const key = req.headers['idempotency-key'];
@@ -85,27 +85,39 @@ function checkIdempotency(req: express.Request, res: express.Response, next: exp
     next();
     return;
   }
-  // Clean up expired entries
-  const now = Date.now();
-  for (const [k, v] of idempotencyCache.entries()) {
-    if (now - v.createdAt > IDEMPOTENCY_TTL_MS) {
-      idempotencyCache.delete(k);
-    }
+  const actorId = (req as AuthenticatedRequest).staffUser?.id;
+  // Idempotency is only used after staff authentication. Do not let a key be
+  // replayed across users, routes, HTTP verbs, or a different request body.
+  if (!actorId) {
+    next();
+    return;
   }
-  // Check if key exists
-  const cached = idempotencyCache.get(key);
-  if (cached) {
+  const request = {
+    actorId,
+    method: req.method,
+    path: req.originalUrl.split('?')[0]!,
+    key,
+    body: req.body,
+  };
+  const cached = idempotencyStore.lookup(request);
+  if (cached.kind === 'replay') {
     res.status(cached.status).json(cached.body);
     return;
   }
-  // Store key for this request
+  if (cached.kind === 'conflict') {
+    res.status(409).json({ error: 'Cette clé d’idempotence est déjà associée à une autre requête.' });
+    return;
+  }
+
+  let responseBody: unknown;
+  const sendJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    responseBody = body;
+    return sendJson(body);
+  }) as typeof res.json;
   res.on('finish', () => {
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      idempotencyCache.set(key, {
-        status: res.statusCode,
-        body: (res as any).jsonBody ?? {},
-        createdAt: Date.now(),
-      });
+      idempotencyStore.record(request, res.statusCode, responseBody ?? {});
     }
   });
   next();
