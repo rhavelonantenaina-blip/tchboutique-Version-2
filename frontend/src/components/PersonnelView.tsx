@@ -229,7 +229,7 @@ function InviteModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@exemple.com" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe initial" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
           <select value={role} onChange={(e) => setRole(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800">
-            {Object.entries(ROLE_LABELS).filter(([k]) => k !== 'SUPERADMIN').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {(['MANAGER', 'CASHIER'] as const).map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
           </select>
         </div>
         <div className="mt-4 flex justify-end gap-2">

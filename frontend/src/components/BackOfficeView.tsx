@@ -209,7 +209,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         tasks.push(apiRequest<{ sessions: PosSession[] }>('/pos/sessions').then((r) => setPosSessions(r.sessions)));
       }
 
-      if (hasPermission(staffUser, 'users.manage')) {
+      if (staffUser.role === 'ADMIN' && hasPermission(staffUser, 'users.manage')) {
         tasks.push(apiRequest<{ users: PublicStaffUser[] }>('/users').then((r) => setUsers(r.users)));
       }
 
@@ -291,7 +291,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (hasPermission(staffUser, 'media.manage')) {
       items.push({ id: 'medias', label: 'Médias (vidéo/PDF)', icon: UploadCloud });
     }
-    if (hasPermission(staffUser, 'users.manage')) {
+    if (staffUser.role === 'ADMIN' && hasPermission(staffUser, 'users.manage')) {
       items.push({ id: 'users', label: 'Utilisateurs & Rôles', icon: Shield });
       items.push({ id: 'personnel', label: 'Personnel (M05)', icon: Users });
       items.push({ id: 'rbac', label: 'Rôles & Permissions', icon: Shield });
@@ -550,7 +550,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <MessengerView staffUser={staffUser} />
             )}
 
-            {activeModule === 'rbac' && (
+            {activeModule === 'rbac' && staffUser.role === 'ADMIN' && (
               <RolesPermissionsView staffUser={staffUser} />
             )}
 
@@ -562,7 +562,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <MediaView staffUser={staffUser} />
             )}
 
-            {activeModule === 'personnel' && (
+            {activeModule === 'personnel' && staffUser.role === 'ADMIN' && (
               <PersonnelView staffUser={staffUser} />
             )}
 
@@ -733,7 +733,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
 
             {activeModule === 'pos_reports' && <PosReportsSection sessions={posSessions} orders={orders} />}
 
-            {activeModule === 'users' && (
+            {activeModule === 'users' && staffUser.role === 'ADMIN' && (
               <UsersSection
                 staffUser={staffUser}
                 users={users}
@@ -2590,7 +2590,7 @@ const UsersSection: React.FC<{
         <h1 className="font-display text-2xl font-bold text-[#4C1D95]">Utilisateurs &amp; Permissions RBAC</h1>
         <p className="text-sm text-slate-600">
           Gestion des accès par boutique et permissions explicites.
-          {staffUser.role === 'SUPERADMIN' && ' Seul le superadmin peut créer un administrateur de boutique.'}
+          {staffUser.role === 'ADMIN' && ' Vous pouvez créer uniquement des comptes Manager et Caissier pour vos boutiques.'}
         </p>
       </div>
 
@@ -2629,7 +2629,6 @@ const UsersSection: React.FC<{
           >
             <option value="CASHIER">CASHIER</option>
             <option value="MANAGER">MANAGER</option>
-            {staffUser.role === 'SUPERADMIN' && <option value="ADMIN">ADMIN (Boutique)</option>}
           </select>
         </div>
 

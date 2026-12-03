@@ -6,15 +6,15 @@ Le système d'authentification et de gestion du personnel utilise **NestJS uniqu
 
 - **Sécurité maximale** : aucun superadmin ne peut être créé depuis l'interface
 - **Bootstrap sécurisé** : le premier superadmin est provisionné uniquement par variables d'environnement
-- **Délégation contrôlée** : seul le superadmin peut créer des administrateurs de boutique
+- **Délégation contrôlée** : le superadmin crée les boutiques et invite leur administrateur initial; l'ADMIN crée uniquement les comptes de ses employés
 
 ## Hiérarchie des rôles
 
 ```
 SUPERADMIN (unique, provisionné au bootstrap)
-    └── ADMIN (boutique, créé par le superadmin)
-            └── MANAGER (créé par ADMIN)
-                    └── CASHIER (créé par ADMIN/MANAGER)
+    └── ADMIN (boutique, invité depuis la fiche boutique)
+            ├── MANAGER (créé par ADMIN)
+            └── CASHIER (créé par ADMIN)
 ```
 
 ## Bootstrap du premier superadmin
@@ -106,17 +106,17 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
-  "name": "Nouvel Admin",
-  "email": "nouvel.admin@example.mg",
+  "name": "Nouvel employé",
+  "email": "nouvel.employe@example.mg",
   "password": "MotDePasse2026!",
-  "role": "ADMIN",
+  "role": "CASHIER",
   "storeIds": ["store-technova"]
 }
 ```
 
 **Permissions :**
 
-- `SUPERADMIN` : peut créer `ADMIN`, `MANAGER`, `CASHIER` pour n'importe quelle boutique
+- `SUPERADMIN` : ne peut pas créer des comptes employés via cette route; il invite l'ADMIN initial depuis la fiche boutique
 - `ADMIN` : peut créer `MANAGER`, `CASHIER` uniquement pour ses propres boutiques
 - **Tous** : tentative de créer un `SUPERADMIN` → **403 refusé**
 
@@ -147,7 +147,7 @@ Content-Type: application/json
 **Erreurs courantes (403) :**
 
 - `"Un superadmin est provisionné hors interface, jamais depuis le dashboard."`
-- `"Seul le superadmin peut créer un administrateur de boutique."`
+- `"Seul un administrateur de boutique peut créer les comptes de ses employés."`
 - `"Vous ne pouvez attribuer que vos propres boutiques."`
 - `"Email invalide ou déjà utilisé."`
 
@@ -161,7 +161,7 @@ Accès complet à toutes les fonctionnalités :
 
 - Gestion des boutiques (création, modification, activation/désactivation)
 - Gestion des abonnements (plans, paiements, renouvellements)
-- Gestion de tous les utilisateurs (ADMIN, MANAGER, CASHIER)
+- Gestion des boutiques et invitation de leur ADMIN initial; consultation des utilisateurs selon les permissions
 - Accès à tous les catalogues, commandes, paiements de toutes les boutiques
 - Configuration des destinations de paiement globales
 
@@ -234,7 +234,7 @@ Toutes les créations d'utilisateurs sont enregistrées dans les logs d'audit :
 
 Les tests dans `tests/staff-administration.test.ts` valident :
 
-1. ✅ Seul un superadmin peut créer un ADMIN
+1. ✅ Seul un ADMIN de boutique peut créer des employés
 2. ✅ La création de SUPERADMIN depuis l'interface est interdite
 3. ✅ La production nécessite un bootstrap explicite (échec sans variables)
 4. ✅ Les mots de passe ne sont jamais exposés dans les réponses
@@ -250,7 +250,7 @@ npm test tests/staff-administration.test.ts
 - [ ] Configurer `BOOTSTRAP_SUPERADMIN_EMAIL`, `BOOTSTRAP_SUPERADMIN_PASSWORD`, `BOOTSTRAP_SUPERADMIN_NAME`
 - [ ] Démarrer l'application une première fois en production
 - [ ] Vérifier que le superadmin peut se connecter
-- [ ] Créer les ADMIN de chaque boutique depuis le dashboard
+- [ ] Créer une boutique, puis inviter son ADMIN initial depuis la fiche boutique
 - [ ] Retirer les variables `BOOTSTRAP_SUPERADMIN_*` de l'environnement (optionnel, mais recommandé)
 - [ ] Archiver les identifiants du superadmin dans un coffre-fort (1Password, Bitwarden, etc.)
 - [ ] Activer les logs d'audit et les sauvegardes automatiques

@@ -3155,9 +3155,16 @@ export function createApiRouter() {
     res.json({ boutique: store, history: dbStore.boutiqueHistory(store.id) });
   });
 
-  router.patch('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+  router.patch('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.updateBoutique(req.staffUser!, String(req.params.id), req.body ?? {});
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    try {
+      await dbStore.flushRemoteSync();
+    } catch (error) {
+      console.error('[platform] Boutique update persistence failed:', error);
+      res.status(503).json({ error: 'Modification non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.json({ boutique: result.store });
   });
 
@@ -4426,54 +4433,28 @@ export function createApiRouter() {
     res.json({ users });
   });
 
-  router.post('/users', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+  router.post('/users', staffAuthGuard, requirePermissions('users.manage'), async (req: AuthenticatedRequest, res) => {
     const actor = req.staffUser!;
     const body = req.body ?? {};
-    const validRoles: StaffRole[] = ['SUPERADMIN', 'ADMIN', 'MANAGER', 'CASHIER', 'STOCK_KEEPER', 'ACCOUNTANT', 'SELLER', 'LIVREUR'];
-    const role = validRoles.includes(body.role as StaffRole) ? (body.role as StaffRole) : 'CASHIER';
-    if (actor.role !== 'SUPERADMIN' && (role === 'SUPERADMIN' || role === 'ADMIN')) {
-      res.status(403).json({ error: 'Seul le Superadmin peut créer des administrateurs de boutique.' });
+    const result = dbStore.runAtomic(() => dbStore.createManagedStaffUser(actor, {
+      name: body.name,
+      email: body.email,
+      password: body.password,
+      role: body.role,
+      storeIds: body.storeIds,
+    }));
+    if (!result.ok) {
+      res.status(result.error.includes('réservé') || result.error.includes('Seul un administrateur') ? 403 : 400).json({ error: result.error });
       return;
     }
-    if (actor.role === 'SUPERADMIN' && role !== 'ADMIN') {
-      res.status(403).json({
-        error: "Le superadmin ne crée que des comptes ADMIN de boutique. Les comptes Manager et Caissier sont créés par l'administrateur de chaque boutique.",
-      });
+    try {
+      await dbStore.flushRemoteSync();
+    } catch (error) {
+      console.error('[staff] Employee account persistence failed:', error);
+      res.status(503).json({ error: 'Création non confirmée : la base de données est indisponible.' });
       return;
     }
-    const email = sanitizeText(body.email, 160).toLowerCase();
-    if (!email || !email.includes('@') || dbStore.staffUsers.some((u) => u.email.toLowerCase() === email)) {
-      res.status(400).json({ error: 'Email invalide ou déjà utilisé.' });
-      return;
-    }
-    const password = String(body.password ?? '');
-    const strength = validatePasswordStrength(password);
-    if (!strength.ok) {
-      res.status(400).json({ error: strength.error });
-      return;
-    }
-    const newUser = {
-      id: `usr-${crypto.randomUUID().slice(0, 8)}`,
-      name: sanitizeText(body.name, 120) || email,
-      email,
-      role,
-      storeIds: Array.isArray(body.storeIds) ? body.storeIds.map(String) : actor.storeIds,
-      permissions: ROLE_PERMISSIONS[role],
-      active: true,
-      passwordHash: hashPassword(password),
-    };
-    dbStore.staffUsers.push(newUser);
-    dbStore.addAudit({
-      entityType: 'user',
-      entityId: newUser.id,
-      action: 'create',
-      actorId: actor.id,
-      actorName: actor.name,
-      storeId: null,
-      summary: `Création compte ${newUser.email} (${newUser.role})`,
-    });
-    dbStore.save();
-    res.status(201).json({ user: sanitizeUser(newUser) });
+    res.status(201).json({ user: result.user });
   });
 
   // M05 — Mise à jour collaborateur (activation/désactivation, rôle, affectations)
@@ -4482,7 +4463,17 @@ export function createApiRouter() {
     const target = dbStore.staffUsers.find((u) => u.id === String(req.params.id));
     if (!target) { res.status(404).json({ error: 'Utilisateur introuvable.' }); return; }
     const body = req.body ?? {};
-    if (actor.role !== 'SUPERADMIN' && (target.role === 'SUPERADMIN' || body.role === 'SUPERADMIN')) {
+    if (actor.role === 'ADMIN') {
+      const isManagedEmployee = target.role === 'MANAGER' || target.role === 'CASHIER';
+      const belongsToActor = target.storeIds.some((storeId) => actor.storeIds.includes(storeId));
+      const requestedRoleIsEmployee = body.role === undefined || body.role === 'MANAGER' || body.role === 'CASHIER';
+      const requestedStoresAreOwned = !Array.isArray(body.storeIds) ||
+        (body.storeIds.length > 0 && body.storeIds.every((storeId: unknown) => actor.storeIds.includes(String(storeId))));
+      if (!isManagedEmployee || !belongsToActor || !requestedRoleIsEmployee || !requestedStoresAreOwned) {
+        res.status(403).json({ error: 'Vous ne pouvez modifier que vos employés et les affecter à vos propres boutiques.' });
+        return;
+      }
+    } else if (actor.role !== 'SUPERADMIN') {
       res.status(403).json({ error: 'Action interdite.' });
       return;
     }
@@ -4501,12 +4492,22 @@ export function createApiRouter() {
   // M05 — Import / export personnel
   router.post('/users/import/preview', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
-    res.json(dbStore.importPersonnel(req.staffUser!, rows, false));
+    const result = dbStore.importPersonnel(req.staffUser!, rows, false);
+    if (!result.ok) { res.status(403).json({ error: result.error }); return; }
+    res.json(result);
   });
 
-  router.post('/users/import/commit', staffAuthGuard, requirePermissions('users.manage'), (req: AuthenticatedRequest, res) => {
+  router.post('/users/import/commit', staffAuthGuard, requirePermissions('users.manage'), async (req: AuthenticatedRequest, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const result = dbStore.importPersonnel(req.staffUser!, rows, true);
+    if (!result.ok) { res.status(403).json({ error: result.error }); return; }
+    try {
+      await dbStore.flushRemoteSync();
+    } catch (error) {
+      console.error('[staff] Employee import persistence failed:', error);
+      res.status(503).json({ error: 'Import non confirmé : la base de données est indisponible.' });
+      return;
+    }
     res.status(201).json(result);
   });
 

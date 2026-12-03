@@ -139,27 +139,23 @@ Si le login réussit, le superadmin est opérationnel.
 
 ---
 
-## 2. Créer les ADMIN de chaque boutique
+## 2. Inviter l'ADMIN initial d'une boutique
 
-Une fois le superadmin connecté, créez les administrateurs de boutique **depuis
-le dashboard** (Back-office → Utilisateurs & Permissions).
+Une fois le superadmin connecté, créez la boutique puis invitez son administrateur
+initial depuis la fiche de la boutique.
 
 ### Étapes
 
 1. Se connecter avec le compte superadmin
-2. Ouvrir **Back-office** → module **Utilisateurs**
-3. Remplir le formulaire :
-   - **Nom complet** : nom de l'admin
-   - **Email** : email professionnel
-   - **Mot de passe** : 8+ caractères, lettres et chiffres
-   - **Rôle** : sélectionner `ADMIN (Boutique)` (visible uniquement pour le superadmin)
-   - **Boutiques attribuées** : cocher une ou plusieurs boutiques
-4. Cliquer sur **Créer compte**
+2. Ouvrir **Back-office** → module **Boutiques**
+3. Créer la boutique si elle n'existe pas encore
+4. Depuis sa fiche, envoyer une invitation à l'adresse professionnelle de l'ADMIN
+5. Modifier au besoin les informations de présentation et « À propos » de la boutique
 
 ### Règles de gouvernance
 
-- Seul le **superadmin** voit l'option `ADMIN (Boutique)` dans le sélecteur de rôle
-- Un ADMIN ne peut créer que des `MANAGER` et `CASHIER`, jamais un autre `ADMIN`
+- Le **superadmin** gère les boutiques et invite leur ADMIN initial; il ne crée ni n'importe les comptes employés
+- Un ADMIN crée uniquement des `MANAGER` et `CASHIER` pour ses propres boutiques
 - La création d'un `SUPERADMIN` via l'interface est **techniquement impossible** (refusée côté serveur)
 - Chaque création est tracée dans le journal d'audit
 
@@ -168,9 +164,9 @@ le dashboard** (Back-office → Utilisateurs & Permissions).
 | Rôle | Périmètre | Créé par |
 |---|---|---|
 | SUPERADMIN | Toutes les boutiques, abonnements, gouvernance | Script CLI / env |
-| ADMIN | 1+ boutiques (catalog, commandes, équipe) | SUPERADMIN |
-| MANAGER | 1 boutique (stock, ventes, supervision) | ADMIN / SUPERADMIN |
-| CASHIER | Caisse / POS | ADMIN / MANAGER |
+| ADMIN | 1+ boutiques (catalog, commandes, équipe) | Invitation par SUPERADMIN |
+| MANAGER | 1 boutique (stock, ventes, supervision) | ADMIN |
+| CASHIER | Caisse / POS | ADMIN |
 
 ---
 
@@ -395,11 +391,12 @@ find data/backups/ -name "*.json" -mmin +120
 npm run provision:superadmin -- --email "owner@votredomaine.mg" --password "NouveauPass2026!"
 ```
 
-### Impossible de créer un ADMIN depuis le dashboard
+### Impossible de créer un compte employé
 
-**Cause** : L'utilisateur connecté n'est pas superadmin.
+**Cause** : Seul un ADMIN de boutique peut créer ou importer des comptes MANAGER et CASHIER.
 
-**Solution** : Se connecter avec le compte superadmin (créé à l'étape 1).
+**Solution** : Se connecter avec l'ADMIN de la boutique concernée. Le superadmin doit inviter
+l'ADMIN initial depuis la fiche boutique; il ne peut pas créer directement les employés.
 
 ### Les sauvegardes ne se déclenchent pas
 

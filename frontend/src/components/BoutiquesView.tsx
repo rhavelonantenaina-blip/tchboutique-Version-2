@@ -93,6 +93,15 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
   const [selected, setSelected] = useState<Store | null>(null);
   const [history, setHistory] = useState<AuditEntry[]>([]);
   const [motif, setMotif] = useState('');
+  const [aboutDraft, setAboutDraft] = useState({
+    description: '',
+    specialty: '',
+    city: '',
+    address: '',
+    phone: '',
+    openingHours: '',
+  });
+  const [savingAbout, setSavingAbout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -120,6 +129,14 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
   const openDetail = async (b: Store) => {
     setSelected(b);
     setMotif('');
+    setAboutDraft({
+      description: b.description ?? '',
+      specialty: b.specialty ?? '',
+      city: b.city ?? '',
+      address: b.address ?? '',
+      phone: b.phone ?? '',
+      openingHours: b.openingHours ?? '',
+    });
     try {
       const res = await apiRequest<{ history: AuditEntry[] }>(`/platform/boutiques/${b.id}`);
       setHistory(res.history ?? []);
@@ -127,6 +144,26 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
       setHistory([]);
     }
   };
+
+  async function saveBoutiqueAbout() {
+    if (!selected) return;
+    setSavingAbout(true);
+    setError(null);
+    try {
+      const { boutique } = await apiRequest<{ boutique: Store }>(`/platform/boutiques/${selected.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(aboutDraft),
+      });
+      setSelected(boutique);
+      setBoutiques((current) => current.map((entry) => entry.id === boutique.id ? boutique : entry));
+      setNotice('Informations de la boutique enregistrées.');
+      await openDetail(boutique);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Modification impossible.');
+    } finally {
+      setSavingAbout(false);
+    }
+  }
 
   async function transition(action: 'activate' | 'suspend' | 'reactivate' | 'archive') {
     if (!selected) return;
@@ -270,6 +307,16 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
               ) : (
                 <div className="space-y-3">
                   <div><h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">{selected.name}</h3><p className="text-[10px] text-slate-400">{selected.code} · {LIFECYCLE_LABELS[selected.lifecycle ?? 'BROUILLON']}</p></div>
+                  <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">À propos et coordonnées publiques</p>
+                    <input value={aboutDraft.specialty} onChange={(e) => setAboutDraft((draft) => ({ ...draft, specialty: e.target.value }))} maxLength={160} placeholder="Spécialité" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <textarea value={aboutDraft.description} onChange={(e) => setAboutDraft((draft) => ({ ...draft, description: e.target.value }))} maxLength={2000} rows={3} placeholder="À propos de la boutique (2000 caractères maximum)" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <input value={aboutDraft.city} onChange={(e) => setAboutDraft((draft) => ({ ...draft, city: e.target.value }))} maxLength={120} placeholder="Ville" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <input value={aboutDraft.address} onChange={(e) => setAboutDraft((draft) => ({ ...draft, address: e.target.value }))} maxLength={240} placeholder="Adresse" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <input value={aboutDraft.phone} onChange={(e) => setAboutDraft((draft) => ({ ...draft, phone: e.target.value }))} maxLength={40} placeholder="Téléphone" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <input value={aboutDraft.openingHours} onChange={(e) => setAboutDraft((draft) => ({ ...draft, openingHours: e.target.value }))} maxLength={240} placeholder="Horaires d'ouverture" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                    <button type="button" onClick={() => void saveBoutiqueAbout()} disabled={savingAbout} className="w-full rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50">{savingAbout ? 'Enregistrement…' : 'Enregistrer les informations'}</button>
+                  </div>
                   <div>
                     <label className="text-[11px] font-semibold text-slate-500">Motif (obligatoire)</label>
                     <textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" placeholder="Motif de l'opération" />
@@ -298,7 +345,7 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
       )}
 
       {screen === 'nouvelle' && (
-        <InfoPanel icon={Plus} title="Création guidée (UI-03)" text="Utilisez « Nouvelle boutique » : exploitant → informations → Admin initial → confirmation. La boutique démarre en BROUILLON." actionLabel="Ouvrir le formulaire" onAction={() => setShowCreate(true)} />
+        <InfoPanel icon={Plus} title="Création guidée (UI-03)" text="Créez la boutique en brouillon, puis invitez son administrateur depuis sa fiche. L'Admin gérera ensuite les comptes de ses employés." actionLabel="Ouvrir le formulaire" onAction={() => setShowCreate(true)} />
       )}
 
       {screen === 'exploitants' && (
@@ -366,7 +413,6 @@ function CreateBoutiqueModal({ onClose, onCreated }: { onClose: () => void; onCr
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [city, setCity] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -374,7 +420,7 @@ function CreateBoutiqueModal({ onClose, onCreated }: { onClose: () => void; onCr
     if (!name.trim()) { setError('Nom requis.'); return; }
     setSaving(true);
     try {
-      await apiRequest('/platform/boutiques', { method: 'POST', body: JSON.stringify({ name, code: code || undefined, city: city || undefined, adminEmail: adminEmail || undefined }) });
+      await apiRequest('/platform/boutiques', { method: 'POST', body: JSON.stringify({ name, code: code || undefined, city: city || undefined }) });
       onCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création impossible.');
@@ -392,7 +438,7 @@ function CreateBoutiqueModal({ onClose, onCreated }: { onClose: () => void; onCr
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom de la boutique" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code (optionnel, généré sinon)" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
           <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ville" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
-          <input value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="E-mail Admin initial (optionnel)" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+          <p className="text-[11px] text-slate-500">Après création, ouvrez la fiche de la boutique pour inviter l’Admin initial.</p>
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-500">Annuler</button>

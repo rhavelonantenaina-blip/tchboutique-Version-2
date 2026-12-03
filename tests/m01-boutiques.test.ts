@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import test from 'node:test';
+import type { AddressInfo } from 'node:net';
 import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
+import { createApiApp } from '../backend/src/legacy/api/legacy-api.router.ts';
 
 function superadmin(store: TechBoutiqueStore) {
   const u = store.staffUsers.find((s) => s.role === 'SUPERADMIN' && s.active)!;
@@ -25,6 +28,111 @@ test('ST-M01-015: duplicate code rejected', () => {
   store.createBoutique(sa, { name: 'A', code: 'DUP-1' });
   const res = store.createBoutique(sa, { name: 'B', code: 'DUP-1' });
   assert.equal(res.ok, false);
+});
+
+test('ST-M01: superadmin can create boutique and edit its public about details', async () => {
+  const server = http.createServer(createApiApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+
+  try {
+    const login = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superadmin@techboutique.mg', password: 'SuperAdmin2026!' }),
+    });
+    assert.equal(login.status, 200);
+    const { token } = await login.json() as { token: string };
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    const create = await fetch(`${baseUrl}/platform/boutiques`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ name: 'Boutique API', code: `API-${Date.now()}`, city: 'Antananarivo' }),
+    });
+    assert.equal(create.status, 201);
+    const { boutique } = await create.json() as { boutique: { id: string } };
+
+    const update = await fetch(`${baseUrl}/platform/boutiques/${boutique.id}`, {
+      method: 'PATCH',
+      headers: auth,
+      body: JSON.stringify({
+        description: 'Boutique de démonstration éditoriale.',
+        specialty: 'Équipement informatique',
+        phone: '+261 34 00 00 00',
+        openingHours: 'Lun-Sam, 9h-18h',
+      }),
+    });
+    assert.equal(update.status, 200);
+    const updated = await update.json() as { boutique: { description: string; specialty: string; phone: string; openingHours: string } };
+    assert.equal(updated.boutique.description, 'Boutique de démonstration éditoriale.');
+    assert.equal(updated.boutique.specialty, 'Équipement informatique');
+    assert.equal(updated.boutique.phone, '+261 34 00 00 00');
+    assert.equal(updated.boutique.openingHours, 'Lun-Sam, 9h-18h');
+
+    const superadminEmployeeAttempt = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        name: 'Employé refusé',
+        email: `superadmin-employee-${Date.now()}@example.mg`,
+        password: 'MotDePasse2026!',
+        role: 'CASHIER',
+      }),
+    });
+    assert.equal(superadminEmployeeAttempt.status, 403);
+
+    const adminLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin.technova@techboutique.mg', password: 'AdminNova2026!' }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const { token: adminToken } = await adminLogin.json() as { token: string };
+    const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const employeeCreate = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: adminAuth,
+      body: JSON.stringify({
+        name: 'Employé autorisé',
+        email: `admin-employee-${Date.now()}@example.mg`,
+        password: 'MotDePasse2026!',
+        role: 'CASHIER',
+      }),
+    });
+    assert.equal(employeeCreate.status, 201);
+    const { user: employee } = await employeeCreate.json() as { user: { id: string } };
+
+    const employeePromotion = await fetch(`${baseUrl}/users/${employee.id}`, {
+      method: 'PATCH',
+      headers: adminAuth,
+      body: JSON.stringify({ role: 'ADMIN' }),
+    });
+    assert.equal(employeePromotion.status, 403);
+
+    const adminEditOtherStore = await fetch(`${baseUrl}/users/usr-admin-modastyle`, {
+      method: 'PATCH',
+      headers: adminAuth,
+      body: JSON.stringify({ active: false }),
+    });
+    assert.equal(adminEditOtherStore.status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('only superadmin can create or update boutique details', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const sa = superadmin(store);
+  const adminUser = store.staffUsers.find((user) => user.role === 'ADMIN' && user.active)!;
+  const { passwordHash: _omit, ...admin } = adminUser;
+  assert.equal(store.createBoutique(admin, { name: 'Création interdite', code: 'ABOUT-FORBIDDEN' }).ok, false);
+  const boutique = store.createBoutique(sa, { name: 'Fiche protégée', code: 'ABOUT-LOCKED' });
+  assert.equal(boutique.ok, true);
+  if (!boutique.ok) return;
+
+  const result = store.updateBoutique(admin, boutique.store.id, { description: 'Modification non autorisée.' });
+  assert.equal(result.ok, false);
 });
 
 // ST-M01-055: motif obligatoire pour transition

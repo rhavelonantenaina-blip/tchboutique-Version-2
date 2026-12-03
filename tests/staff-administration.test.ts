@@ -23,31 +23,31 @@ function publicUser(store: TechBoutiqueStore, role: StaffRole): PublicStaffUser 
   return safe;
 }
 
-test('only a superadmin can create a boutique administrator', () => {
+test('only a boutique admin can create employee accounts', () => {
   const store = new TechBoutiqueStore(':memory:') as StaffAdministrationStore;
   const superadmin = publicUser(store, 'SUPERADMIN');
   const admin = publicUser(store, 'ADMIN');
-  const storeId = store.stores[0]!.id;
+  const storeId = admin.storeIds[0]!;
 
-  const denied = store.createManagedStaffUser(admin, {
-    name: 'Admin interdit',
-    email: 'forbidden.admin@example.mg',
+  const denied = store.createManagedStaffUser(superadmin, {
+    name: 'Employé interdit',
+    email: 'forbidden.employee@example.mg',
     password: 'MotDePasse2026!',
-    role: 'ADMIN',
+    role: 'CASHIER',
     storeIds: [storeId],
   });
   assert.equal(denied.ok, false);
 
-  const created = store.createManagedStaffUser(superadmin, {
-    name: 'Nouvel administrateur',
-    email: 'admin.boutique@example.mg',
+  const created = store.createManagedStaffUser(admin, {
+    name: 'Nouvel employé',
+    email: 'employee.boutique@example.mg',
     password: 'MotDePasse2026!',
-    role: 'ADMIN',
+    role: 'CASHIER',
     storeIds: [storeId],
   });
   assert.equal(created.ok, true);
   if (!created.ok) return;
-  assert.equal(created.user.role, 'ADMIN');
+  assert.equal(created.user.role, 'CASHIER');
   assert.equal('passwordHash' in created.user, false);
 });
 
@@ -69,10 +69,11 @@ test('the dashboard cannot create or expose superadmin accounts', () => {
   assert.equal(adminVisibleUsers.some((user) => user.role === 'SUPERADMIN'), false);
 });
 
-test('the superadmin only creates ADMIN accounts, never manager or cashier', () => {
+test('the superadmin cannot create employees; boutique admins can create manager and cashier', () => {
   const store = new TechBoutiqueStore(':memory:') as StaffAdministrationStore;
   const superadmin = publicUser(store, 'SUPERADMIN');
-  const storeId = store.stores[0]!.id;
+  const admin = publicUser(store, 'ADMIN');
+  const storeId = admin.storeIds[0]!;
 
   const managerDenied = store.createManagedStaffUser(superadmin, {
     name: 'Manager interdit',
@@ -83,28 +84,7 @@ test('the superadmin only creates ADMIN accounts, never manager or cashier', () 
   });
   assert.equal(managerDenied.ok, false);
 
-  const cashierDenied = store.createManagedStaffUser(superadmin, {
-    name: 'Caissier interdit',
-    email: 'cashier.denied@example.mg',
-    password: 'MotDePasse2026!',
-    role: 'CASHIER',
-    storeIds: [storeId],
-  });
-  assert.equal(cashierDenied.ok, false);
-
-  // But the superadmin can create the boutique ADMIN.
-  const adminCreated = store.createManagedStaffUser(superadmin, {
-    name: 'Admin autorisé',
-    email: 'admin.allowed@example.mg',
-    password: 'MotDePasse2026!',
-    role: 'ADMIN',
-    storeIds: [storeId],
-  });
-  assert.equal(adminCreated.ok, true);
-
-  // And that ADMIN can in turn create a MANAGER for its own store.
-  if (!adminCreated.ok) return;
-  const managerByAdmin = store.createManagedStaffUser(adminCreated.user, {
+  const managerByAdmin = store.createManagedStaffUser(admin, {
     name: 'Manager créé par admin',
     email: 'manager.byadmin@example.mg',
     password: 'MotDePasse2026!',
@@ -112,17 +92,28 @@ test('the superadmin only creates ADMIN accounts, never manager or cashier', () 
     storeIds: [storeId],
   });
   assert.equal(managerByAdmin.ok, true);
+
+  const cashierByAdmin = store.createManagedStaffUser(admin, {
+    name: 'Caissier créé par admin',
+    email: 'cashier.byadmin@example.mg',
+    password: 'MotDePasse2026!',
+    role: 'CASHIER',
+    storeIds: [storeId],
+  });
+  assert.equal(cashierByAdmin.ok, true);
 });
 
 test('production requires explicit superadmin bootstrap credentials on an empty database', () => {
   const saved = {
     nodeEnv: process.env.NODE_ENV,
+    seedMode: process.env.SEED_MODE,
     email: process.env.BOOTSTRAP_SUPERADMIN_EMAIL,
     password: process.env.BOOTSTRAP_SUPERADMIN_PASSWORD,
     name: process.env.BOOTSTRAP_SUPERADMIN_NAME,
   };
   try {
     process.env.NODE_ENV = 'production';
+    delete process.env.SEED_MODE;
     delete process.env.BOOTSTRAP_SUPERADMIN_EMAIL;
     delete process.env.BOOTSTRAP_SUPERADMIN_PASSWORD;
     delete process.env.BOOTSTRAP_SUPERADMIN_NAME;
@@ -130,6 +121,8 @@ test('production requires explicit superadmin bootstrap credentials on an empty 
   } finally {
     if (saved.nodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = saved.nodeEnv;
+    if (saved.seedMode === undefined) delete process.env.SEED_MODE;
+    else process.env.SEED_MODE = saved.seedMode;
     if (saved.email === undefined) delete process.env.BOOTSTRAP_SUPERADMIN_EMAIL;
     else process.env.BOOTSTRAP_SUPERADMIN_EMAIL = saved.email;
     if (saved.password === undefined) delete process.env.BOOTSTRAP_SUPERADMIN_PASSWORD;

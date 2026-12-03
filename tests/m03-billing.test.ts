@@ -10,6 +10,12 @@ function superadmin(store: TechBoutiqueStore) {
   return pub;
 }
 
+function boutiqueAdmin(store: TechBoutiqueStore) {
+  const user = store.staffUsers.find((candidate) => candidate.role === 'ADMIN' && candidate.active)!;
+  const { passwordHash: _omit, ...pub } = user;
+  return pub;
+}
+
 function sign(secret: string, raw: string) {
   return crypto.createHmac('sha256', secret).update(raw).digest('hex');
 }
@@ -39,18 +45,24 @@ test('ST-M03-010: signed webhook, replay, invalid signature', () => {
 // ST-M05-016: import personnel preview vs commit
 test('ST-M05-016: personnel import preview then commit', () => {
   const store = new TechBoutiqueStore(':memory:');
-  const sa = superadmin(store);
+  const admin = boutiqueAdmin(store);
   const rows = [
     { name: 'A', email: 'a@x.mg', role: 'CASHIER' },
     { name: 'B', email: 'bad-email', role: 'CASHIER' },
     { name: 'C', email: 'c@x.mg', role: 'MANAGER' },
   ];
-  const preview = store.importPersonnel(sa, rows, false);
+  assert.equal(store.importPersonnel(superadmin(store), rows, true).ok, false);
+
+  const preview = store.importPersonnel(admin, rows, false);
+  assert.equal(preview.ok, true);
+  if (!preview.ok) return;
   assert.equal(preview.valid, 2);
   assert.equal(preview.created, 0);
   assert.equal(preview.errors.length, 1);
 
-  const commit = store.importPersonnel(sa, rows, true);
+  const commit = store.importPersonnel(admin, rows, true);
+  assert.equal(commit.ok, true);
+  if (!commit.ok) return;
   assert.equal(commit.created, 2);
   const exported = store.exportPersonnel();
   assert.ok(exported.length >= 2);

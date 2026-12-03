@@ -1559,21 +1559,12 @@ this.posSessions = loaded.posSessions;
     actor: PublicStaffUser,
     input: { name?: unknown; email?: unknown; password?: unknown; role?: unknown; storeIds?: unknown },
   ): { ok: true; user: PublicStaffUser } | { ok: false; error: string } {
+    if (actor.role !== 'ADMIN') {
+      return { ok: false, error: 'Seul un administrateur de boutique peut créer les comptes de ses employés.' };
+    }
     const role = input.role as StaffRole;
-    if (role === 'SUPERADMIN') {
-      return { ok: false, error: 'Un superadmin est provisionné hors interface, jamais depuis le dashboard.' };
-    }
-    if (role !== 'ADMIN' && role !== 'MANAGER' && role !== 'CASHIER') {
+    if (role !== 'MANAGER' && role !== 'CASHIER') {
       return { ok: false, error: 'Rôle utilisateur invalide.' };
-    }
-    if (role === 'ADMIN' && actor.role !== 'SUPERADMIN') {
-      return { ok: false, error: 'Seul le superadmin peut créer un administrateur de boutique.' };
-    }
-    if (actor.role === 'SUPERADMIN' && role !== 'ADMIN') {
-      return {
-        ok: false,
-        error: "Le superadmin ne crée que des comptes ADMIN de boutique. Les comptes Manager, Caissier et Livreur sont créés par l'administrateur de chaque boutique.",
-      };
     }
 
     const email = String(input.email ?? '').trim().toLowerCase().slice(0, 160);
@@ -1591,7 +1582,7 @@ this.posSessions = loaded.posSessions;
     if (storeIds.length === 0 || !storeIds.every((storeId) => this.stores.some((store) => store.id === storeId))) {
       return { ok: false, error: 'Au moins une boutique valide doit être attribuée.' };
     }
-    if (actor.role !== 'SUPERADMIN' && !storeIds.every((storeId) => actor.storeIds.includes(storeId))) {
+    if (!storeIds.every((storeId) => actor.storeIds.includes(storeId))) {
       return { ok: false, error: 'Vous ne pouvez attribuer que vos propres boutiques.' };
     }
 
@@ -5298,12 +5289,13 @@ this.posSessions = loaded.posSessions;
 
   createBoutique(
     actor: PublicStaffUser,
-    input: { name: string; code?: string; slug?: string; organizationId?: string; city?: string; address?: string; adminEmail?: string; adminName?: string },
+    input: { name: string; code?: string; slug?: string; organizationId?: string; city?: string; address?: string },
   ): { ok: true; store: Store } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
     const name = String(input.name ?? '').trim().slice(0, 180);
     if (!name) return { ok: false, error: 'Nom requis.' };
-    const code = (input.code?.trim() || `BTQ-${crypto.randomUUID().slice(0, 6).toUpperCase()}`).slice(0, 40);
-    if (this.stores.some((s) => s.code === code)) return { ok: false, error: 'Code déjà utilisé.' };
+    const code = (input.code?.trim().toUpperCase() || `BTQ-${crypto.randomUUID().slice(0, 6).toUpperCase()}`).slice(0, 40);
+    if (this.stores.some((s) => s.code?.toUpperCase() === code)) return { ok: false, error: 'Code déjà utilisé.' };
     const baseSlug = (input.slug?.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 180);
     let slug = baseSlug || `boutique-${crypto.randomUUID().slice(0, 6)}`;
     if (this.stores.some((s) => s.slug === slug)) slug = `${slug}-${crypto.randomUUID().slice(0, 4)}`;
@@ -5345,8 +5337,18 @@ this.posSessions = loaded.posSessions;
   updateBoutique(
     actor: PublicStaffUser,
     id: string,
-    patch: { name?: string; city?: string; address?: string; organizationId?: string },
+    patch: {
+      name?: string;
+      city?: string;
+      address?: string;
+      organizationId?: string;
+      description?: string;
+      specialty?: string;
+      phone?: string;
+      openingHours?: string;
+    },
   ): { ok: true; store: Store } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
     const store = this.stores.find((s) => s.id === id);
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
     if (patch.organizationId && !this.exploitants.some((e) => e.id === patch.organizationId)) {
@@ -5354,8 +5356,12 @@ this.posSessions = loaded.posSessions;
     }
     if (patch.name !== undefined) store.name = String(patch.name).trim().slice(0, 180) || store.name;
     if (patch.city !== undefined) store.city = String(patch.city).trim().slice(0, 120) || store.city;
-    if (patch.address !== undefined) store.address = String(patch.address).slice(0, 240);
+    if (patch.address !== undefined) store.address = String(patch.address).trim().slice(0, 240);
     if (patch.organizationId !== undefined) store.organizationId = patch.organizationId;
+    if (patch.description !== undefined) store.description = String(patch.description).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 2000);
+    if (patch.specialty !== undefined) store.specialty = String(patch.specialty).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 160);
+    if (patch.phone !== undefined) store.phone = String(patch.phone).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 40);
+    if (patch.openingHours !== undefined) store.openingHours = String(patch.openingHours).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 240);
     this.addAudit({
       entityType: 'store',
       entityId: store.id,
@@ -5415,11 +5421,15 @@ this.posSessions = loaded.posSessions;
     storeId: string,
     input: { name?: string; email: string },
   ): { ok: true; invitationToken: string; userId: string } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
     const store = this.stores.find((s) => s.id === storeId);
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
     const email = String(input.email ?? '').trim().toLowerCase();
     if (!email) return { ok: false, error: 'E-mail requis.' };
     let user = this.staffUsers.find((u) => u.email.toLowerCase() === email);
+    if (user && user.role !== 'ADMIN') {
+      return { ok: false, error: 'Cette adresse est déjà utilisée par un compte qui n’est pas ADMIN.' };
+    }
     if (!user) {
       user = {
         id: `usr-${crypto.randomUUID().slice(0, 8)}`,
@@ -6538,11 +6548,14 @@ this.posSessions = loaded.posSessions;
     actor: PublicStaffUser,
     rows: Array<{ name?: string; email?: string; role?: string }>,
     commit: boolean,
-  ): { ok: true; valid: number; errors: string[]; created: number } {
+  ): { ok: true; valid: number; errors: string[]; created: number } | { ok: false; error: string } {
+    if (actor.role !== 'ADMIN') {
+      return { ok: false, error: 'Seul un administrateur de boutique peut importer ses employés.' };
+    }
     const errors: string[] = [];
     let valid = 0;
     let created = 0;
-    const validRoles = ['ADMIN', 'MANAGER', 'CASHIER', 'STOCK_KEEPER', 'ACCOUNTANT', 'SELLER', 'SUPPORT'];
+    const validRoles = ['MANAGER', 'CASHIER'];
     rows.forEach((r, idx) => {
       const email = (r.email ?? '').trim().toLowerCase();
       if (!r.name?.trim() || !email.includes('@')) {
@@ -6553,16 +6566,21 @@ this.posSessions = loaded.posSessions;
         errors.push(`Ligne ${idx + 1}: email déjà utilisé.`);
         return;
       }
+      const role = r.role?.trim() || 'CASHIER';
+      if (!validRoles.includes(role)) {
+        errors.push(`Ligne ${idx + 1}: rôle invalide (MANAGER ou CASHIER attendu).`);
+        return;
+      }
       valid += 1;
       if (commit) {
-        const role = validRoles.includes(r.role ?? '') ? (r.role as StaffRole) : 'CASHIER';
+        const staffRole = role as StaffRole;
         this.staffUsers.push({
           id: `usr-${crypto.randomUUID().slice(0, 8)}`,
           name: r.name!.trim().slice(0, 120),
           email,
-          role,
+          role: staffRole,
           storeIds: actor.storeIds.slice(0, 1),
-          permissions: ROLE_PERMISSIONS[role],
+          permissions: ROLE_PERMISSIONS[staffRole],
           active: true,
           passwordHash: hashPassword(crypto.randomUUID()),
         });
