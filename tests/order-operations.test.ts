@@ -33,3 +33,17 @@ test('an unrelated store cannot view or decide another store return', () => {
   assert.equal(store.listReturnRequests(outsider).length, 0);
   assert.equal(store.decideReturnRequest(outsider, 'ret-operations-2', 'rejected', 'Non autorisé').ok, false);
 });
+
+test('order operations require a linear fulfillment transition and allow cancellation before completion', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = store.getPublicUserById('usr-superadmin')!;
+  const order = store.orders.find((candidate) => candidate.id === 'ord-seed-1000')!;
+  assert.equal(order.status, 'confirmed');
+
+  assert.equal(store.updateOrderStatus(actor, order.id, 'completed').ok, false, 'cannot skip preparation and dispatch');
+  assert.equal(store.updateOrderStatus(actor, order.id, 'preparing').ok, true);
+  assert.equal(store.updateOrderStatus(actor, order.id, 'confirmed').ok, false, 'cannot move backwards');
+  assert.equal(store.updateOrderStatus(actor, order.id, 'ready').ok, true);
+  assert.equal(store.updateOrderStatus(actor, order.id, 'cancelled').ok, true, 'may cancel before delivery completion');
+  assert.equal(store.updateOrderStatus(actor, order.id, 'preparing').ok, false, 'terminal cancellation cannot be reopened');
+});
