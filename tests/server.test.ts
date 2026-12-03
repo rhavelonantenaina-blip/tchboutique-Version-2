@@ -618,13 +618,19 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     });
     assert.equal(validUserRes.status, 201);
 
-    const statusUpdateRes = await fetch(`${baseUrl}/orders/${spoofedOrderData.order.id}/status`, {
+    const confirmationRes = await fetch(`${baseUrl}/orders/${spoofedOrderData.order.id}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader,
         'X-CSRF-Token': adminBody.csrfToken,
       },
+      body: JSON.stringify({ status: 'confirmed' }),
+    });
+    assert.equal(confirmationRes.status, 200);
+    const statusUpdateRes = await fetch(`${baseUrl}/orders/${spoofedOrderData.order.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieHeader, 'X-CSRF-Token': adminBody.csrfToken },
       body: JSON.stringify({ status: 'preparing' }),
     });
     assert.equal(statusUpdateRes.status, 200);
@@ -796,13 +802,19 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     assert.equal(carOrderJson.order.shippingFee, 14000);
 
     // Advance car order to shipped ('ready') and verify tracking reflects voiture vehicleLabel
-    const prepCarRes = await fetch(`${baseUrl}/orders/${carOrderJson.order.id}/status`, {
+    const confirmCarRes = await fetch(`${baseUrl}/orders/${carOrderJson.order.id}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader,
         'X-CSRF-Token': adminBody.csrfToken,
       },
+      body: JSON.stringify({ status: 'confirmed' }),
+    });
+    assert.equal(confirmCarRes.status, 200);
+    const prepCarRes = await fetch(`${baseUrl}/orders/${carOrderJson.order.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieHeader, 'X-CSRF-Token': adminBody.csrfToken },
       body: JSON.stringify({ status: 'preparing' }),
     });
     assert.equal(prepCarRes.status, 200);

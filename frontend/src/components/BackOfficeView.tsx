@@ -2156,6 +2156,15 @@ const OrdersSection: React.FC<{
   onReload: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
 }> = ({ orders, returnRequests, canManage, onReload, onNotify }) => {
+  const nextOrderStatuses: Record<OrderStatus, OrderStatus[]> = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['preparing', 'cancelled'],
+    preparing: ['ready', 'cancelled'],
+    ready: ['completed', 'cancelled'],
+    completed: [],
+    cancelled: [],
+    refunded: [],
+  };
   async function handleConfirmPayment(order: Order) {
     try {
       await apiRequest(`/orders/${order.id}/payment`, {
@@ -2275,19 +2284,15 @@ const OrdersSection: React.FC<{
                     {formatAriary(o.totalAmount)}
                   </td>
                   <td className="px-4 py-3">
-                    {canManage && o.status !== 'refunded' ? (
+                    {canManage && nextOrderStatuses[o.status].length > 0 ? (
                       <select
                         value={o.status}
                         aria-label={`Statut commande ${o.orderNumber}`}
                         onChange={(e) => void handleStatusChange(o, e.target.value as OrderStatus)}
                         className="rounded-lg border border-[#E9D7FF] bg-white px-2 py-1 text-[11px] font-semibold text-[#4C1D95]"
                       >
-                        <option value="pending">pending</option>
-                        <option value="confirmed">confirmed</option>
-                        <option value="preparing">preparing</option>
-                        <option value="ready">ready</option>
-                        <option value="completed">completed</option>
-                        <option value="cancelled">cancelled</option>
+                        <option value={o.status} disabled>{o.status}</option>
+                        {nextOrderStatuses[o.status].map((status) => <option key={status} value={status}>{status}</option>)}
                       </select>
                     ) : (
                       <span className="rounded-[12px] bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">

@@ -4484,6 +4484,17 @@ this.posSessions = loaded.posSessions;
     if (!allowed.includes(nextStatus)) {
       return { ok: false, error: 'Statut de commande invalide.' };
     }
+    const transitions: Record<Exclude<Order['status'], 'refunded'>, Order['status'][]> = {
+      pending: ['confirmed', 'cancelled'],
+      confirmed: ['preparing', 'cancelled'],
+      preparing: ['ready', 'cancelled'],
+      ready: ['completed', 'cancelled'],
+      completed: [],
+      cancelled: [],
+    };
+    if (!transitions[order.status]?.includes(nextStatus)) {
+      return { ok: false, error: `Transition non autorisée : ${order.status} → ${nextStatus}.` };
+    }
 
     order.status = nextStatus;
     for (const alloc of order.storeAllocations) {
