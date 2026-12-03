@@ -99,6 +99,9 @@ import type {
   StockRecord,
   StockReservation,
   Store,
+  DeliveryZone,
+  Shipment,
+  ShipmentStatus,
   SubscriptionRecord,
   SubscriptionOrder,
   QuotaUsage,
@@ -4504,6 +4507,7 @@ this.posSessions = loaded.posSessions;
     if (nextStatus === 'ready') order.operationalTimestamps.readyAt = transitionedAt;
     if (nextStatus === 'completed') order.operationalTimestamps.completedAt = transitionedAt;
     if (nextStatus === 'cancelled') order.operationalTimestamps.cancelledAt = transitionedAt;
+    if (nextStatus === 'ready') this.createShipmentsForReadyOrder(order, actor, transitionedAt);
     for (const alloc of order.storeAllocations) {
       if (actor.role === 'SUPERADMIN' || canAccessStore(actor, alloc.storeId)) {
         alloc.status = nextStatus;
@@ -4550,6 +4554,96 @@ this.posSessions = loaded.posSessions;
     });
     this.save();
     return { ok: true, order: clone(order) };
+  }
+
+  setDeliveryZones(
+    actor: PublicStaffUser,
+    storeId: string,
+    zones: DeliveryZone[],
+  ): { ok: true; store: Store } | { ok: false; error: string } {
+    const store = this.stores.find((candidate) => candidate.id === storeId);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !canAccessStore(actor, storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    if (!Array.isArray(zones) || zones.length === 0 || zones.length > 50) return { ok: false, error: 'Entre 1 et 50 zones sont requises.' };
+    const ids = new Set<string>();
+    const normalized = zones.map((zone) => {
+      const id = String(zone.id ?? '').trim().slice(0, 80);
+      const name = String(zone.name ?? '').trim().slice(0, 120);
+      const city = String(zone.city ?? '').trim().slice(0, 100) || undefined;
+      const region = String(zone.region ?? '').trim().slice(0, 100) || undefined;
+      const serviceMinutes = Math.round(Number(zone.serviceMinutes));
+      if (!id || !name || ids.has(id) || !Number.isFinite(serviceMinutes) || serviceMinutes < 1 || serviceMinutes > 7 * 24 * 60) {
+        throw new Error('Zone de livraison invalide.');
+      }
+      ids.add(id);
+      return { id, name, city, region, serviceMinutes, active: zone.active !== false, fallback: Boolean(zone.fallback) };
+    });
+    if (normalized.filter((zone) => zone.fallback).length > 1) return { ok: false, error: 'Une seule zone de repli est autorisée.' };
+    store.deliveryZones = normalized;
+    this.addAudit({ entityType: 'store', entityId: storeId, action: 'delivery_zones.updated', actorId: actor.id, actorName: actor.name, storeId, summary: `${normalized.length} zone(s) de livraison configurée(s)` });
+    this.save();
+    return { ok: true, store: clone(store) };
+  }
+
+  updateShipmentStatus(
+    actor: PublicStaffUser,
+    shipmentId: string,
+    nextStatus: ShipmentStatus,
+    details: { carrierName?: string; courierName?: string; note?: string; locationLabel?: string } = {},
+  ): { ok: true; shipment: Shipment } | { ok: false; error: string } {
+    const order = this.orders.find((candidate) => candidate.shipments?.some((shipment) => shipment.id === shipmentId));
+    const shipment = order?.shipments?.find((candidate) => candidate.id === shipmentId);
+    if (!order || !shipment) return { ok: false, error: 'Expédition introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !canAccessStore(actor, shipment.storeId)) return { ok: false, error: 'Boutique non autorisée.' };
+    const transitions: Record<ShipmentStatus, ShipmentStatus[]> = {
+      ready_for_dispatch: ['handed_to_carrier', 'cancelled'],
+      handed_to_carrier: ['in_transit', 'cancelled'],
+      in_transit: ['delivered', 'delivery_failed'],
+      delivery_failed: ['handed_to_carrier', 'cancelled'],
+      delivered: [],
+      cancelled: [],
+    };
+    if (!transitions[shipment.status].includes(nextStatus)) return { ok: false, error: `Transition transport non autorisée : ${shipment.status} → ${nextStatus}.` };
+    const now = new Date().toISOString();
+    shipment.status = nextStatus;
+    shipment.updatedAt = now;
+    if (details.carrierName?.trim()) shipment.carrierName = details.carrierName.trim().slice(0, 120);
+    if (details.courierName?.trim()) shipment.courierName = details.courierName.trim().slice(0, 120);
+    shipment.events.push({ id: `shipment-event-${crypto.randomUUID().slice(0, 8)}`, status: nextStatus, occurredAt: now, actorId: actor.id, actorName: actor.name, note: details.note?.trim().slice(0, 500) || undefined, locationLabel: details.locationLabel?.trim().slice(0, 160) || undefined });
+    this.addAudit({ entityType: 'shipment', entityId: shipment.id, action: `shipment.${nextStatus}`, actorId: actor.id, actorName: actor.name, storeId: shipment.storeId, summary: `Expédition ${shipment.trackingNumber} : ${nextStatus}` });
+    this.save();
+    return { ok: true, shipment: clone(shipment) };
+  }
+
+  private createShipmentsForReadyOrder(order: Order, actor: PublicStaffUser, createdAt: string): void {
+    const existingStoreIds = new Set(order.shipments?.map((shipment) => shipment.storeId) ?? []);
+    const shipments = order.shipments ?? [];
+    for (const allocation of order.storeAllocations) {
+      if (existingStoreIds.has(allocation.storeId)) continue;
+      const store = this.stores.find((candidate) => candidate.id === allocation.storeId);
+      const zone = this.resolveDeliveryZone(store, order.deliveryAddress);
+      const event = { id: `shipment-event-${crypto.randomUUID().slice(0, 8)}`, status: 'ready_for_dispatch' as const, occurredAt: createdAt, actorId: actor.id, actorName: actor.name, note: 'Colis prêt à être remis au transporteur.' };
+      shipments.push({
+        id: `shipment-${crypto.randomUUID().slice(0, 8)}`,
+        trackingNumber: `TB-${order.orderNumber.replace(/[^A-Z0-9]/gi, '').slice(-10)}-${allocation.storeId.slice(-4).toUpperCase()}`,
+        orderId: order.id,
+        storeId: allocation.storeId,
+        storeName: allocation.storeName,
+        zoneId: zone?.id,
+        status: 'ready_for_dispatch',
+        expectedDeliveryAt: zone ? new Date(new Date(createdAt).getTime() + zone.serviceMinutes * 60_000).toISOString() : undefined,
+        createdAt,
+        updatedAt: createdAt,
+        events: [event],
+      });
+    }
+    order.shipments = shipments;
+  }
+
+  private resolveDeliveryZone(store: Store | undefined, deliveryAddress: string): DeliveryZone | undefined {
+    const zones = store?.deliveryZones?.filter((zone) => zone.active) ?? [];
+    const address = normalizeSearchText(deliveryAddress);
+    return zones.find((zone) => zone.city && address.includes(normalizeSearchText(zone.city))) ?? zones.find((zone) => zone.fallback);
   }
 
   listPosSessions(actor: PublicStaffUser): PosSession[] {

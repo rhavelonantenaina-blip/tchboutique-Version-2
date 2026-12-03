@@ -523,6 +523,8 @@ export interface Store {
   rating?: number;
   responseRate?: number;
   avgDispatchHours?: number;
+  /** Zones de service structurées, configurées par boutique. */
+  deliveryZones?: DeliveryZone[];
   // M01 — administration centrale (Superadmin)
   organizationId?: string;
   code?: string;
@@ -1078,6 +1080,52 @@ export interface DeliveryTrackingLocation {
   lastUpdatedAt: string;
 }
 
+export interface DeliveryZone {
+  id: string;
+  name: string;
+  city?: string;
+  region?: string;
+  serviceMinutes: number;
+  active: boolean;
+  /** Zone de repli, utilisée lorsqu'aucune zone locale ne correspond. */
+  fallback?: boolean;
+}
+
+export type ShipmentStatus =
+  | 'ready_for_dispatch'
+  | 'handed_to_carrier'
+  | 'in_transit'
+  | 'delivered'
+  | 'delivery_failed'
+  | 'cancelled';
+
+export interface ShipmentEvent {
+  id: string;
+  status: ShipmentStatus;
+  occurredAt: string;
+  actorId: string;
+  actorName: string;
+  note?: string;
+  locationLabel?: string;
+}
+
+export interface Shipment {
+  id: string;
+  trackingNumber: string;
+  orderId: string;
+  storeId: string;
+  storeName: string;
+  zoneId?: string;
+  carrierName?: string;
+  courierName?: string;
+  status: ShipmentStatus;
+  expectedDeliveryAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Journal append-only des étapes de transport. */
+  events: ShipmentEvent[];
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -1115,6 +1163,8 @@ export interface Order {
     createdAt: string;
   };
   trackingLocation?: DeliveryTrackingLocation;
+  /** Une commande peut être préparée et expédiée par plusieurs boutiques. */
+  shipments?: Shipment[];
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   /** Horodatages métier immuables utilisés pour le suivi opérationnel des SLA. */
@@ -1518,6 +1568,7 @@ export interface AuditLog {
     | 'range'
     | 'stock'
     | 'order'
+    | 'shipment'
     | 'payment'
     | 'customer'
     | 'user'

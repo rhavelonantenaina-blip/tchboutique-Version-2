@@ -17,7 +17,7 @@ test('creates one immutable-event shipment per store when an order is ready for 
   assert.equal(store.updateOrderStatus(actor, order.id, 'ready').ok, true);
 
   assert.equal(order.shipments?.length, order.storeAllocations.length);
-  const shipment = order.shipments![0]!;
+  const shipment = order.shipments!.find((candidate) => candidate.storeId === 'store-technova')!;
   assert.equal(shipment.status, 'ready_for_dispatch');
   assert.equal(shipment.zoneId, 'tana-local');
   assert.equal(shipment.events.length, 1);
