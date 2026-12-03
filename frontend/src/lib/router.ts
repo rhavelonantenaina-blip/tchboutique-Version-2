@@ -1,5 +1,21 @@
 import { slugify } from '../../../shared/rules.ts';
-import type { SeasonalTag } from '../../../shared/types.ts';
+import type { SeasonalTag, StaffRole } from '../../../shared/types.ts';
+
+const STAFF_PORTAL_PATHS: Record<StaffRole, string> = {
+  SUPERADMIN: '/superadmin',
+  ADMIN: '/admin',
+  MANAGER: '/manager',
+  STOCK_KEEPER: '/stock',
+  ACCOUNTANT: '/comptabilite',
+  SUPPORT: '/support',
+  SELLER: '/vendeur',
+  CASHIER: '/caissier',
+  LIVREUR: '/livreur',
+};
+
+const STAFF_PATH_ROLES = Object.fromEntries(
+  Object.entries(STAFF_PORTAL_PATHS).map(([role, path]) => [path, role as StaffRole]),
+) as Record<string, StaffRole>;
 
 export type AppRoute =
   | { view: 'marketplace' }
@@ -32,8 +48,15 @@ export type AppRoute =
   | { view: 'pos' }
   | { view: 'pricing' }
   | { view: 'login' }
-  | { view: 'admin'; section?: string }
-  | { view: 'superadmin'; section?: string };
+  | { view: 'staff_portal'; role: StaffRole; section?: string };
+
+export function staffPortalPath(role: StaffRole): string {
+  return STAFF_PORTAL_PATHS[role];
+}
+
+export function canAccessStaffPortal(userRole: StaffRole, portalRole: StaffRole): boolean {
+  return userRole === portalRole;
+}
 
 export function parseRoute(pathname: string, search: string): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -65,13 +88,14 @@ export function parseRoute(pathname: string, search: string): AppRoute {
   if (cleanPath === '/boutiques') return { view: 'stores' };
   if (cleanPath === '/catalogue') return { view: 'catalog' };
   if (cleanPath === '/promotions') return { view: 'catalog', promoOnly: true };
-  if (cleanPath === '/admin') return { view: 'admin', section: 'dashboard' };
-  if (cleanPath.startsWith('/admin/')) {
-    return { view: 'admin', section: cleanPath.slice('/admin/'.length) || 'dashboard' };
-  }
-  if (cleanPath === '/superadmin') return { view: 'superadmin', section: 'dashboard' };
-  if (cleanPath.startsWith('/superadmin/')) {
-    return { view: 'superadmin', section: cleanPath.slice('/superadmin/'.length) || 'dashboard' };
+  for (const [basePath, role] of Object.entries(STAFF_PATH_ROLES)) {
+    if (cleanPath === basePath || cleanPath.startsWith(`${basePath}/`)) {
+      return {
+        view: 'staff_portal',
+        role,
+        section: cleanPath.slice(basePath.length).replace(/^\/+/, '') || 'dashboard',
+      };
+    }
   }
   if (cleanPath === '/caissier') return { view: 'pos' };
   if (cleanPath === '/tarifs') return { view: 'pricing' };

@@ -163,6 +163,29 @@ stocké sous forme hachée.
 - La création d'un `SUPERADMIN` via l'interface est **techniquement impossible** (refusée côté serveur)
 - Chaque création est tracée dans le journal d'audit
 
+### URL d’accès par rôle
+
+Chaque profil de personnel dispose d'une URL d'entrée dédiée :
+
+| Rôle | URL |
+|---|---|
+| SUPERADMIN | `/superadmin` |
+| ADMIN | `/admin` |
+| MANAGER | `/manager` |
+| STOCK_KEEPER | `/stock` |
+| ACCOUNTANT | `/comptabilite` |
+| SUPPORT | `/support` |
+| SELLER | `/vendeur` |
+| CASHIER | `/caissier` |
+| LIVREUR | `/livreur` |
+
+Après connexion, un utilisateur arrivant sur l'URL d'un autre rôle est dirigé
+vers son propre espace; une session déjà ouverte voit un refus et un lien vers
+son espace autorisé. Ces URL améliorent l'orientation, mais **ne sont pas un
+secret ni une mesure d'autorisation** : les permissions sont contrôlées côté
+serveur sur chaque API. L'ancien `/pos` reste un raccourci de caisse pour les
+rôles qui disposent de la permission POS.
+
 ### Répartition recommandée
 
 | Rôle | Périmètre | Créé par |

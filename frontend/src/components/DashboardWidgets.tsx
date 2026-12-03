@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 export interface LineSeriesPoint {
   label: string;
   primary: number;
+  primaryDisplay?: string;
   secondary?: number;
 }
 
@@ -14,20 +15,10 @@ export const DashLineChartCard: React.FC<{
   secondaryLabel?: string;
   points: LineSeriesPoint[];
 }> = ({ title, actionLabel, onAction, primaryLabel, secondaryLabel, points }) => {
-  const safePoints =
-    points.length >= 2
-      ? points
-      : [
-          { label: 'S1', primary: 1, secondary: 0 },
-          { label: 'S2', primary: 2, secondary: 1 },
-          { label: 'S3', primary: 2, secondary: 1 },
-          { label: 'S4', primary: 3, secondary: 2 },
-        ];
+  const [focusIdx, setFocusIdx] = useState(0);
+  const clampedIdx = Math.min(focusIdx, Math.max(0, points.length - 1));
 
-  const [focusIdx, setFocusIdx] = useState<number>(() => Math.min(1, safePoints.length - 1));
-  const clampedIdx = Math.min(focusIdx, safePoints.length - 1);
-
-  const maxVal = Math.max(4, ...safePoints.map((p) => Math.max(p.primary, p.secondary ?? 0)));
+  const maxVal = Math.max(4, ...points.map((p) => Math.max(p.primary, p.secondary ?? 0)));
   const w = 260;
   const h = 104;
   const padX = 14;
@@ -52,12 +43,12 @@ export const DashLineChartCard: React.FC<{
     return d;
   };
 
-  const pCoords = toCoords(safePoints.map((p) => p.primary));
-  const sCoords = safePoints.some((p) => p.secondary !== undefined)
-    ? toCoords(safePoints.map((p) => p.secondary ?? 0))
+  const pCoords = toCoords(points.map((p) => p.primary));
+  const sCoords = points.some((p) => p.secondary !== undefined)
+    ? toCoords(points.map((p) => p.secondary ?? 0))
     : null;
   const focusPt = pCoords[clampedIdx];
-  const focusedDatum = safePoints[clampedIdx];
+  const focusedDatum = points[clampedIdx];
 
   return (
     <div className="tb-card tb-card-hover flex h-full flex-col justify-between p-6 tb-fade-in">
@@ -78,7 +69,7 @@ export const DashLineChartCard: React.FC<{
       <div className="mt-4 flex items-center justify-between gap-4 text-[11px]">
         <div className="flex items-center gap-1.5 font-semibold">
           <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-0.5 text-white tabular-nums dark:bg-indigo-500">
-            {focusedDatum ? `${focusedDatum.primary} · ${focusedDatum.label}` : primaryLabel}
+            {focusedDatum ? `${focusedDatum.primaryDisplay ?? focusedDatum.primary} · ${focusedDatum.label}` : primaryLabel}
           </span>
           {secondaryLabel && (
             <span className="inline-flex items-center gap-1 text-slate-500 tabular-nums dark:text-slate-400">
@@ -91,6 +82,7 @@ export const DashLineChartCard: React.FC<{
         </span>
       </div>
 
+      {points.length >= 2 ? (
       <div className="mt-3">
         <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full overflow-visible">
           {focusPt && (
@@ -110,7 +102,7 @@ export const DashLineChartCard: React.FC<{
           <path d={smoothPath(pCoords)} fill="none" stroke="#3B6AF7" strokeWidth="2.4" strokeLinecap="round" />
           {pCoords.map((pt, idx) => (
             <circle
-              key={safePoints[idx].label}
+              key={points[idx].label}
               cx={pt.x}
               cy={pt.y}
               r={idx === clampedIdx ? 4.5 : 3}
@@ -123,7 +115,7 @@ export const DashLineChartCard: React.FC<{
           ))}
         </svg>
         <div className="mt-1 flex justify-between px-1 text-[10px] font-medium text-slate-400 dark:text-slate-500">
-          {safePoints.map((pt, idx) => (
+          {points.map((pt, idx) => (
             <button
               key={pt.label}
               type="button"
@@ -137,6 +129,11 @@ export const DashLineChartCard: React.FC<{
           ))}
         </div>
       </div>
+      ) : (
+        <p className="mt-6 flex min-h-28 items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500">
+          {points.length === 1 ? 'Données insuffisantes pour afficher une tendance.' : 'Aucune donnée de commande à afficher.'}
+        </p>
+      )}
     </div>
   );
 };
@@ -149,20 +146,21 @@ export const DashTrendAreaCard: React.FC<{
   labels: string[];
   onMore?: () => void;
 }> = ({ title, headlineValue, deltaText, values, labels, onMore }) => {
-  const safeValues = values.length >= 2 ? values : [15, 28, 42, 60];
-  const maxVal = Math.max(10, ...safeValues);
+  const maxVal = Math.max(10, ...values);
   const w = 240;
   const h = 84;
   const padX = 8;
   const padY = 10;
 
-  const coords = safeValues.map((v, i) => ({
-    x: padX + (i / Math.max(1, safeValues.length - 1)) * (w - padX * 2),
+  const coords = values.map((v, i) => ({
+    x: padX + (i / Math.max(1, values.length - 1)) * (w - padX * 2),
     y: h - padY - (v / maxVal) * (h - padY * 2),
   }));
 
   const lineD = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-  const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${h} L ${coords[0].x.toFixed(1)} ${h} Z`;
+  const areaD = coords.length > 0
+    ? `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${h} L ${coords[0].x.toFixed(1)} ${h} Z`
+    : '';
 
   return (
     <div className="tb-card tb-card-hover flex h-full flex-col justify-between p-6">
@@ -187,7 +185,7 @@ export const DashTrendAreaCard: React.FC<{
         <span className="text-[11px] font-bold tabular-nums text-[#3B6AF7] dark:text-blue-400">{deltaText}</span>
       </div>
 
-      <div className="mt-3">
+      {values.length >= 2 ? <div className="mt-3">
         <svg viewBox={`0 0 ${w} ${h}`} className="h-24 w-full overflow-visible">
           <defs>
             <linearGradient id="tbDashAreaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -203,7 +201,11 @@ export const DashTrendAreaCard: React.FC<{
             <span key={lbl}>{lbl}</span>
           ))}
         </div>
-      </div>
+      </div> : (
+        <p className="mt-6 flex min-h-24 items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500">
+          {values.length === 1 ? 'Données insuffisantes pour afficher une tendance.' : 'Aucune vente payée à afficher.'}
+        </p>
+      )}
     </div>
   );
 };
@@ -259,8 +261,7 @@ export const DashCapsuleBarChartCard: React.FC<{
         </div>
       </div>
 
-      {/* Active Dark Navy Focus Popover (Mirrors Reference Tooltip) */}
-      {activeItem && (
+      {items.length > 0 && activeItem && (
         <div className="mt-3 flex items-center justify-between rounded-2xl bg-[#0F172A] px-4 py-2.5 text-xs text-white shadow-sm dark:border dark:border-slate-700 dark:bg-slate-950">
           <div className="min-w-0 truncate">
             <span className="font-bold">{activeItem.label}</span>
@@ -275,14 +276,8 @@ export const DashCapsuleBarChartCard: React.FC<{
         </div>
       )}
 
-      {/* Vertical Capsule Bars with Dashed Midline */}
+      {items.length > 0 ? <>
       <div className="relative mt-5 flex h-40 items-end justify-between gap-2.5 border-b border-dashed border-[#E2E8F0] pb-2 dark:border-slate-700">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-1/2 flex items-center border-t border-dashed border-[#93C5FD]/80 dark:border-blue-500/40"
-        >
-          <span className="-mt-0.5 h-2 w-2 rounded-full bg-[#3B6AF7]" />
-        </div>
         {items.map((bar, idx) => {
           const pct = Math.max(20, Math.round((bar.value / maxVal) * 100));
           const isSelected = idx === clampedIdx;
@@ -322,6 +317,11 @@ export const DashCapsuleBarChartCard: React.FC<{
           </button>
         ))}
       </div>
+      </> : (
+        <p className="mt-6 flex min-h-40 items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500">
+          Aucune vente réelle enregistrée dans les données chargées.
+        </p>
+      )}
     </div>
   );
 };

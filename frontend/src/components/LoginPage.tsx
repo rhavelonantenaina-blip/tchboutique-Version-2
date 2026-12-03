@@ -130,15 +130,16 @@ export function LoginPage({ stores, onAuthenticated }: LoginPageProps) {
     }, 3200);
   }, []);
 
-  const STORAGE_KEY = 'tb_login_credentials_v1';
+  const STORAGE_KEY = 'tb_login_identifier_v1';
+  const LEGACY_CREDENTIALS_KEY = 'tb_login_credentials_v1';
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_CREDENTIALS_KEY);
+      localStorage.removeItem(LEGACY_CREDENTIALS_KEY);
       if (saved) {
-        const data = JSON.parse(saved) as { identifier?: string; password?: string };
+        const data = JSON.parse(saved) as { identifier?: string };
         if (data.identifier) { setIdentifier(data.identifier); setActiveTab('email'); }
-        if (data.password) setPassword(data.password);
-        setRememberMe(true);
+        setRememberMe(Boolean(data.identifier));
       }
     } catch {
       /* stockage indisponible */
@@ -148,14 +149,14 @@ export function LoginPage({ stores, onAuthenticated }: LoginPageProps) {
   useEffect(() => {
     try {
       if (rememberMe && identifier) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ identifier, password }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ identifier }));
       } else {
         localStorage.removeItem(STORAGE_KEY);
       }
     } catch {
       /* stockage indisponible */
     }
-  }, [identifier, password, rememberMe]);
+  }, [identifier, rememberMe]);
 
   const handleLogin = useCallback(
     async (e: React.FormEvent) => {

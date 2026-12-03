@@ -25,7 +25,7 @@ import {
   INITIAL_VARIANTS,
 } from '../shared/catalog.seed.ts';
 import { normalizeCatalogSnapshot, syncCatalogWithLocalCache } from '../frontend/src/lib/localDb.ts';
-import { buildSearchUrl, parseRoute } from '../frontend/src/lib/router.ts';
+import { buildSearchUrl, canAccessStaffPortal, parseRoute, staffPortalPath } from '../frontend/src/lib/router.ts';
 import { getStoreTheme } from '../frontend/src/lib/storeTheme.ts';
 import { getCategoryThemeVariables, resolvePrimaryCategoryForStore } from '../frontend/src/hooks/useStoreTheme.ts';
 import { buildStoreManagerReply, getStoreManagerProfile } from '../frontend/src/components/StoreManagerChatWidget.tsx';
@@ -205,6 +205,30 @@ test('SEO-friendly /recherche/ URL builder & parser', () => {
   if (parsed.view === 'search') {
     assert.equal(parsed.slug, 'ordinateurs-portables');
     assert.equal(parsed.storeSlug, 'technova-informatique');
+  }
+});
+
+test('staff portals have role-specific URLs and preserve their requested section', () => {
+  const portals = [
+    ['SUPERADMIN', '/superadmin'],
+    ['ADMIN', '/admin'],
+    ['MANAGER', '/manager'],
+    ['STOCK_KEEPER', '/stock'],
+    ['ACCOUNTANT', '/comptabilite'],
+    ['SUPPORT', '/support'],
+    ['SELLER', '/vendeur'],
+    ['CASHIER', '/caissier'],
+    ['LIVREUR', '/livreur'],
+  ] as const;
+
+  for (const [role, path] of portals) {
+    assert.equal(staffPortalPath(role), path);
+    assert.deepEqual(parseRoute(path, ''), { view: 'staff_portal', role, section: 'dashboard' });
+    assert.deepEqual(parseRoute(`${path}/orders`, ''), { view: 'staff_portal', role, section: 'orders' });
+    assert.equal(canAccessStaffPortal(role, role), true);
+    for (const [otherRole] of portals) {
+      if (otherRole !== role) assert.equal(canAccessStaffPortal(otherRole, role), false);
+    }
   }
 });
 
@@ -512,4 +536,3 @@ test('Store manager floating chat resolves store manager profile and generates c
   });
   assert.ok(warrantyReply.includes(store.name) || warrantyReply.toLowerCase().includes('garantie'));
 });
-

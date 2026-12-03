@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Activity,
@@ -141,8 +141,9 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   onExitToStorefront,
   onRefreshSnapshot,
 }) => {
-  const [activeModule, setActiveModule] = useState<ModuleId>((initialSection as ModuleId) || 'dashboard');
+  const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moduleSearch, setModuleSearch] = useState('');
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -161,82 +162,113 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   const [promotions, setPromotions] = useState<PromoCampaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const loadVersion = useRef(0);
+  const staffScopeKey = staffUser
+    ? `${staffUser.id}:${staffUser.role}:${staffUser.storeIds.slice().sort().join(',')}`
+    : null;
+
+  useEffect(() => {
+    loadVersion.current += 1;
+    setCategories([]);
+    setBrands([]);
+    setProducts([]);
+    setVariants([]);
+    setStock([]);
+    setMovements([]);
+    setCustomers([]);
+    setDuplicates([]);
+    setOrders([]);
+    setUsers([]);
+    setStores([]);
+    setSubscriptions([]);
+    setAuditLogs([]);
+    setPosSessions([]);
+    setPromotions([]);
+    setBannerMsg(null);
+    setLoading(false);
+  }, [staffScopeKey]);
 
   const loadBackOfficeData = useCallback(async () => {
     if (!staffUser) return;
+    const requestVersion = ++loadVersion.current;
     setLoading(true);
     try {
-      const tasks: Promise<void>[] = [];
+      const tasks: Array<{ label: string; promise: Promise<void> }> = [];
+      const addTask = <T,>(label: string, request: Promise<T>, apply: (response: T) => void) => {
+        tasks.push({
+          label,
+          promise: request.then((response) => {
+            if (loadVersion.current === requestVersion) apply(response);
+          }),
+        });
+      };
 
       if (hasPermission(staffUser, 'catalog.view')) {
-        tasks.push(
-          apiRequest<{ categories: Category[] }>('/categories').then((r) => setCategories(r.categories)),
-          apiRequest<{ brands: Brand[] }>('/brands').then((r) => setBrands(r.brands)).catch(() => {}),
-        );
+        addTask('catégories', apiRequest<{ categories: Category[] }>('/categories'), (r) => setCategories(r.categories));
+        addTask('marques', apiRequest<{ brands: Brand[] }>('/brands'), (r) => setBrands(r.brands));
         if (staffUser.role !== 'SUPERADMIN') {
-          tasks.push(
-            apiRequest<{ products: Product[]; variants: ProductVariant[] }>('/products').then((r) => {
-              setProducts(r.products);
-              setVariants(r.variants);
-            }),
-          );
+          addTask('produits', apiRequest<{ products: Product[]; variants: ProductVariant[] }>('/products'), (r) => {
+            setProducts(r.products);
+            setVariants(r.variants);
+          });
         }
       }
 
       if (hasPermission(staffUser, 'stock.view')) {
-        tasks.push(
-          apiRequest<{ stock: StockRecord[]; movements: StockMovement[] }>('/stock').then((r) => {
-            setStock(r.stock);
-            setMovements(r.movements);
-          }),
-        );
+        addTask('stocks', apiRequest<{ stock: StockRecord[]; movements: StockMovement[] }>('/stock'), (r) => {
+          setStock(r.stock);
+          setMovements(r.movements);
+        });
       }
 
       if (hasPermission(staffUser, 'customers.view')) {
-        tasks.push(
-          apiRequest<{ customers: Customer[] }>('/customers').then((r) => setCustomers(r.customers)),
-          apiRequest<{ duplicates: { primary: Customer; duplicate: Customer; reason: string }[] }>(
-            '/customers/duplicates',
-          ).then((r) => setDuplicates(r.duplicates)),
+        addTask('clients', apiRequest<{ customers: Customer[] }>('/customers'), (r) => setCustomers(r.customers));
+        addTask(
+          'doublons clients',
+          apiRequest<{ duplicates: { primary: Customer; duplicate: Customer; reason: string }[] }>('/customers/duplicates'),
+          (r) => setDuplicates(r.duplicates),
         );
       }
 
       if (hasPermission(staffUser, 'orders.view')) {
-        tasks.push(apiRequest<{ orders: Order[] }>('/orders').then((r) => setOrders(r.orders)));
+        addTask('commandes', apiRequest<{ orders: Order[] }>('/orders'), (r) => setOrders(r.orders));
       }
 
       if (hasPermission(staffUser, 'pos.sell')) {
-        tasks.push(apiRequest<{ sessions: PosSession[] }>('/pos/sessions').then((r) => setPosSessions(r.sessions)));
+        addTask('sessions de caisse', apiRequest<{ sessions: PosSession[] }>('/pos/sessions'), (r) => setPosSessions(r.sessions));
       }
 
       if (staffUser.role === 'ADMIN' && hasPermission(staffUser, 'users.manage')) {
-        tasks.push(apiRequest<{ users: PublicStaffUser[] }>('/users').then((r) => setUsers(r.users)));
+        addTask('utilisateurs', apiRequest<{ users: PublicStaffUser[] }>('/users'), (r) => setUsers(r.users));
       }
 
       if (hasPermission(staffUser, 'stores.manage')) {
-        tasks.push(apiRequest<{ stores: Store[] }>('/stores').then((r) => setStores(r.stores)));
+        addTask('boutiques', apiRequest<{ stores: Store[] }>('/stores'), (r) => setStores(r.stores));
       }
 
       if (hasPermission(staffUser, 'subscriptions.manage')) {
-        tasks.push(
-          apiRequest<{ subscriptions: SubscriptionRecord[] }>('/subscriptions').then((r) =>
-            setSubscriptions(r.subscriptions),
-          ),
+        addTask(
+          'abonnements',
+          apiRequest<{ subscriptions: SubscriptionRecord[] }>('/subscriptions'),
+          (r) => setSubscriptions(r.subscriptions),
         );
       }
 
       if (hasPermission(staffUser, 'reports.view')) {
-        tasks.push(
-          apiRequest<{ logs: AuditLog[] }>('/audit').then((r) => setAuditLogs(r.logs)),
-          apiRequest<{ promotions: PromoCampaign[] }>('/promotions').then((r) => setPromotions(r.promotions)),
-        );
+        addTask('journal d’audit', apiRequest<{ logs: AuditLog[] }>('/audit'), (r) => setAuditLogs(r.logs));
+        addTask('promotions', apiRequest<{ promotions: PromoCampaign[] }>('/promotions'), (r) => setPromotions(r.promotions));
       }
 
-      await Promise.all(tasks);
-    } catch (err) {
-      setBannerMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erreur chargement back-office.' });
+      const results = await Promise.allSettled(tasks.map((task) => task.promise));
+      if (loadVersion.current !== requestVersion) return;
+      const failed = results.flatMap((result, index) =>
+        result.status === 'rejected' ? [tasks[index].label] : [],
+      );
+      setBannerMsg(failed.length > 0
+        ? { type: 'err', text: `Chargement incomplet : ${failed.join(', ')}. Les données affichées peuvent être incomplètes ; actualisez pour réessayer.` }
+        : null);
     } finally {
-      setLoading(false);
+      if (loadVersion.current === requestVersion) setLoading(false);
     }
   }, [staffUser]);
 
@@ -268,7 +300,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'attributes', label: 'Attributs', icon: Layers });
       items.push({ id: 'units', label: 'Unités', icon: Ruler });
       items.push({ id: 'ranges', label: 'Gammes', icon: Layers });
-      items.push({ id: 'settings', label: 'Paramètres', icon: Settings });
+      items.push({ id: 'settings', label: 'Paramètres catalogue', icon: Settings });
       items.push({ id: 'import_export', label: 'Import / Export', icon: Upload });
       items.push({ id: 'sales_channels', label: 'Canaux de vente', icon: ShoppingBag });
       items.push({ id: 'products', label: 'Produits & Variantes', icon: Package });
@@ -314,6 +346,24 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     return items;
   }, [staffUser]);
 
+  const visibleNavItems = useMemo(() => {
+    const query = moduleSearch.trim().toLocaleLowerCase();
+    return query ? navItems.filter((item) => item.label.toLocaleLowerCase().includes(query)) : navItems;
+  }, [moduleSearch, navItems]);
+
+  useEffect(() => {
+    if (!staffUser) return;
+    if (initialSection) {
+      setActiveModule(
+        navItems.some((item) => item.id === initialSection)
+          ? initialSection as ModuleId
+          : 'dashboard',
+      );
+      return;
+    }
+    setActiveModule((current) => navItems.some((item) => item.id === current) ? current : 'dashboard');
+  }, [initialSection, navItems, staffUser]);
+
   if (!staffUser) {
     return (
       <StaffLoginGate
@@ -355,14 +405,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="tb-search-wrap flex-1 max-w-[320px] hidden lg:block relative">
-              <Search className="tb-search-icon" />
-              <input
-                type="search"
-                className="tb-search"
-                placeholder="Rechercher commandes, clients, produits…"
-                aria-label="Recherche back-office"
-              />
+            <div className="hidden sm:block text-sm font-semibold text-slate-600 dark:text-slate-300">
+              Back-office · {staffUser.role}
             </div>
           </div>
           <div className="flex items-center gap-2 lg:gap-3">
@@ -370,16 +414,11 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               type="button"
               onClick={() => void loadBackOfficeData()}
               aria-label="Actualiser les données"
+              disabled={loading}
+              title={loading ? 'Actualisation en cours' : 'Actualiser les données'}
               className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#3B66F5] hover:text-[#3B66F5] hover:shadow-[0_0_0_4px_rgba(59,101,245,0.15)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#3B66F5]' : ''}`} />
-            </button>
-            <button
-              type="button"
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
-              aria-label="Paramètres"
-            >
-              <Settings className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -402,7 +441,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         {mobileMenuOpen && (
           <div className="md:hidden border-b border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] px-4 py-2">
             <div className="grid grid-cols-2 gap-2">
-              {navItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeModule === item.id;
                 return (
@@ -451,7 +490,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                         : 'Pilotage boutique, catalogue, commandes et équipe'}
                   </p>
                 </div>
-                {isSuperadmin && hasPermission(staffUser, 'stores.manage') ? (
+                {navItems.some((item) => item.id === 'stores') ? (
                   <button
                     type="button"
                     onClick={() => setActiveModule('stores')}
@@ -460,7 +499,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                     <Plus className="h-3.5 w-3.5" />
                     Gérer les boutiques
                   </button>
-                ) : hasPermission(staffUser, 'catalog.view') ? (
+                ) : navItems.some((item) => item.id === 'products') ? (
                   <button
                     type="button"
                     onClick={() => setActiveModule('products')}
@@ -469,7 +508,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                     <Plus className="h-3.5 w-3.5" />
                     Catalogue &amp; Produits
                   </button>
-                ) : (
+                ) : navItems.some((item) => item.id === 'orders') ? (
                   <button
                     type="button"
                     onClick={() => setActiveModule('orders')}
@@ -478,13 +517,33 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                     <ShoppingCart className="h-3.5 w-3.5" />
                     Voir les commandes
                   </button>
-                )}
+                ) : navItems.some((item) => item.id === 'stock') ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('stock')}
+                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
+                  >
+                    <Boxes className="h-3.5 w-3.5" />
+                    Voir le stock
+                  </button>
+                ) : null}
               </div>
 
               {/* All Available Role Modules Filter Strip */}
               <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="relative block w-full max-w-xs">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={moduleSearch}
+                    onChange={(event) => setModuleSearch(event.target.value)}
+                    placeholder="Filtrer les modules"
+                    aria-label="Filtrer les modules du back-office"
+                    className="w-full rounded-full border border-[#E9D7FF] bg-white py-2 pl-9 pr-3 text-xs text-slate-700 placeholder:text-slate-400 focus:border-[#8B5CF6] focus:outline-none dark:border-violet-800 dark:bg-slate-900 dark:text-slate-200"
+                  />
+                </label>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                  {navItems.map((item) => {
+                  {visibleNavItems.map((item) => {
                     const Icon = item.icon;
                     const active = activeModule === item.id;
                     return (
@@ -505,6 +564,9 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                       </button>
                     );
                   })}
+                  {visibleNavItems.length === 0 && (
+                    <span className="px-1 text-xs text-slate-500">Aucun module ne correspond à cette recherche.</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -542,7 +604,14 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                 stock={stock}
                 orders={orders}
                 customers={customers}
-                onSelectModule={(m) => setActiveModule(m as typeof activeModule)}
+                onSelectModule={(module) => {
+                  const availableModule = navItems.find((item) => item.id === module);
+                  if (availableModule) {
+                    setActiveModule(availableModule.id);
+                    return;
+                  }
+                  setBannerMsg({ type: 'err', text: 'Ce module n’est pas disponible pour votre rôle.' });
+                }}
               />
             )}
 

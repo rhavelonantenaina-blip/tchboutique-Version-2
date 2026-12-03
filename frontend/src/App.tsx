@@ -36,7 +36,7 @@ import { StoresDirectoryView } from './components/StoresDirectoryView.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { apiRequest } from './lib/api.ts';
 import { syncCatalogWithLocalCache } from './lib/localDb.ts';
-import { buildSearchUrl, parseRoute, type AppRoute } from './lib/router.ts';
+import { buildSearchUrl, canAccessStaffPortal, parseRoute, staffPortalPath, type AppRoute } from './lib/router.ts';
 import { applyRouteSeo } from './lib/seo.ts';
 
 const CART_STORAGE_KEY = 'tb_cart_v1';
@@ -226,6 +226,18 @@ export default function App() {
 
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
 
+  const handleStaffAuthenticated = useCallback((user: PublicStaffUser) => {
+    setStaffUser(user);
+    if (route.view === 'pos' || (route.view === 'staff_portal' && route.role !== user.role)) {
+      navigate(staffPortalPath(user.role));
+    }
+  }, [navigate, route]);
+
+  const handleStaffLogout = useCallback(() => {
+    setStaffUser(null);
+    navigate('/');
+  }, [navigate]);
+
   function handleAddToCart(
     product: Product,
     variant: ProductVariant,
@@ -356,11 +368,11 @@ export default function App() {
   ];
 
   const isMarketplaceHome = route.view === 'marketplace';
-  const isStaffConsole = route.view === 'admin' || route.view === 'pos' || route.view === 'superadmin';
+  const isStaffConsole = route.view === 'staff_portal' || route.view === 'pos';
 
   const canAccessPos = !!staffUser && ['CASHIER', 'MANAGER', 'ADMIN', 'SUPERADMIN'].includes(staffUser.role);
-  const canAccessBackOffice = !!staffUser && ['ADMIN', 'SUPERADMIN'].includes(staffUser.role);
-  const canAccessSuperadmin = !!staffUser && staffUser.role === 'SUPERADMIN';
+  const canAccessBackOffice = !!staffUser && staffUser.role !== 'CASHIER';
+  const staffPortalUrl = staffUser ? staffPortalPath(staffUser.role) : '/admin';
 
   const staffAccessView = (status: 'loading' | 'denied') => (
     <div className="mx-auto max-w-md px-6 py-20 text-center">
@@ -373,20 +385,42 @@ export default function App() {
               Accès réservé au personnel
             </h2>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Vous devez être connecté avec le rôle approprié pour accéder à cette console.
+              Cette adresse est réservée au rôle correspondant. Utilisez l’espace associé à votre compte.
             </p>
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => navigate(staffUser ? staffPortalPath(staffUser.role) : '/login')}
               className="tb-active-btn mt-4 rounded-xl px-5 py-2.5 text-xs font-semibold"
             >
-              Retour à la boutique
+              {staffUser ? 'Ouvrir mon espace' : 'Aller à la connexion'}
             </button>
           </>
         )}
       </div>
     </div>
   );
+
+  const renderBackOffice = (initialSection?: string) => snapshot ? (
+    <BackOfficeView
+      snapshot={snapshot}
+      staffUser={staffUser}
+      initialSection={initialSection}
+      onAuthenticated={handleStaffAuthenticated}
+      onLogout={handleStaffLogout}
+      onExitToStorefront={() => navigate('/')}
+      onRefreshSnapshot={() => refreshSnapshot(true)}
+    />
+  ) : staffAccessView('loading');
+
+  const renderPos = () => snapshot ? (
+    <PosView
+      snapshot={snapshot}
+      staffUser={staffUser}
+      onAuthenticated={handleStaffAuthenticated}
+      onExitToStorefront={() => navigate('/')}
+      onRefreshSnapshot={() => refreshSnapshot(true)}
+    />
+  ) : staffAccessView('loading');
 
   return (
     <div
@@ -434,10 +468,10 @@ export default function App() {
             {canAccessBackOffice && (
               <button
                 type="button"
-                onClick={() => navigate('/admin')}
+                onClick={() => navigate(staffPortalUrl)}
                 className="hidden md:inline hover:text-white transition-colors"
               >
-                Back-Office
+                Mon espace
               </button>
             )}
             <div
@@ -665,7 +699,7 @@ export default function App() {
               {canAccessBackOffice && (
                 <button
                   type="button"
-                  onClick={() => navigate('/admin')}
+                  onClick={() => navigate(staffPortalUrl)}
                   className={`rounded-xl px-3 py-2 text-left ${
                     isMarketplaceHome
                       ? 'bg-white/75 text-[#2563EB] dark:bg-slate-800 dark:text-blue-400'
@@ -782,7 +816,7 @@ export default function App() {
           ) : !staffUser ? (
             staffAccessView('denied')
           ) : (
-            <M00SecurityView onExit={() => navigate('/admin')} />
+            <M00SecurityView onExit={() => navigate(staffPortalPath(staffUser?.role ?? 'ADMIN'))} />
           )
         ) : route.view === 'suivi' ? (
           clientAccount ? (
@@ -846,87 +880,21 @@ export default function App() {
           staffLoading ? (
             staffAccessView('loading')
           ) : !staffUser ? (
-            <PosView
-              snapshot={snapshot}
-              staffUser={null}
-              onAuthenticated={setStaffUser}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
+            renderPos()
           ) : canAccessPos ? (
-            <PosView
-              snapshot={snapshot}
-              staffUser={staffUser}
-              onAuthenticated={setStaffUser}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
+            renderPos()
           ) : (
             staffAccessView('denied')
           )
-        ) : route.view === 'admin' ? (
+        ) : route.view === 'staff_portal' ? (
           staffLoading ? (
             staffAccessView('loading')
           ) : !staffUser ? (
-            <BackOfficeView
-              snapshot={snapshot}
-              staffUser={null}
-              initialSection={route.section}
-              onAuthenticated={setStaffUser}
-              onLogout={() => {
-                setStaffUser(null);
-                navigate('/');
-              }}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
-          ) : canAccessBackOffice ? (
-            <BackOfficeView
-              snapshot={snapshot}
-              staffUser={staffUser}
-              initialSection={route.section}
-              onAuthenticated={setStaffUser}
-              onLogout={() => {
-                setStaffUser(null);
-                navigate('/');
-              }}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
-          ) : (
+            route.role === 'CASHIER' ? renderPos() : renderBackOffice(route.section)
+          ) : !canAccessStaffPortal(staffUser.role, route.role) ? (
             staffAccessView('denied')
-          )
-        ) : route.view === 'superadmin' ? (
-          staffLoading ? (
-            staffAccessView('loading')
-          ) : !staffUser ? (
-            <BackOfficeView
-              snapshot={snapshot}
-              staffUser={null}
-              initialSection="dashboard"
-              onAuthenticated={setStaffUser}
-              onLogout={() => {
-                setStaffUser(null);
-                navigate('/');
-              }}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
-          ) : canAccessSuperadmin ? (
-            <BackOfficeView
-              snapshot={snapshot}
-              staffUser={staffUser}
-              initialSection="dashboard"
-              onAuthenticated={setStaffUser}
-              onLogout={() => {
-                setStaffUser(null);
-                navigate('/');
-              }}
-              onExitToStorefront={() => navigate('/')}
-              onRefreshSnapshot={() => refreshSnapshot(true)}
-            />
           ) : (
-            staffAccessView('denied')
+            route.role === 'CASHIER' ? renderPos() : renderBackOffice(route.section)
           )
         ) : (
           <MarketplaceView
@@ -1042,7 +1010,7 @@ export default function App() {
                   { label: 'Suivi des commandes', url: '/commandes' },
                   { label: 'Centre d’aide & SAV', url: '/aide' },
                   ...(canAccessPos ? [{ label: 'Caisse POS', url: '/pos' }] : []),
-                  ...(canAccessBackOffice ? [{ label: 'Back-Office Marchand', url: '/admin' }] : []),
+                  ...(canAccessBackOffice ? [{ label: 'Mon espace', url: staffPortalUrl }] : []),
                 ].map((link) => (
                   <li key={link.url}>
                     <a
@@ -1091,7 +1059,7 @@ export default function App() {
         compareProductIds.length > 0 &&
         route.view !== 'compare' &&
         route.view !== 'pos' &&
-        route.view !== 'admin' && (
+        route.view !== 'staff_portal' && (
           <div
             data-testid="global-compare-bar"
             className="fixed right-4 bottom-4 left-4 z-40 mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563EB]/60 bg-[#061A2C] px-4 py-3 text-white shadow-2xl dark:border-blue-500/50 dark:bg-slate-900"
