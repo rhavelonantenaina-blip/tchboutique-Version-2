@@ -67,6 +67,7 @@ import type {
   SubscriptionStatus,
 } from '../../../shared/types.ts';
 import { getSubscriptionPlanCatalog } from '../../../shared/types.ts';
+import { getOrderSla } from '../../../shared/order-operations.ts';
 import { apiRequest, setAuthToken } from '../lib/api.ts';
 import { DashCapsuleBarChartCard, DashLineChartCard, DashTrendAreaCard } from './DashboardWidgets.tsx';
 import { PromoCalendar } from './PromoCalendar.tsx';
@@ -784,6 +785,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <OrdersSection
                 orders={orders}
                 returnRequests={returnRequests}
+                stores={snapshot.stores}
                 canManage={hasPermission(staffUser, 'orders.manage')}
                 onReload={async () => {
                   await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
@@ -2152,10 +2154,11 @@ const StockSection: React.FC<{
 const OrdersSection: React.FC<{
   orders: Order[];
   returnRequests: ReturnRequest[];
+  stores: Store[];
   canManage: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
-}> = ({ orders, returnRequests, canManage, onReload, onNotify }) => {
+}> = ({ orders, returnRequests, stores, canManage, onReload, onNotify }) => {
   const nextOrderStatuses: Record<OrderStatus, OrderStatus[]> = {
     pending: ['confirmed', 'cancelled'],
     confirmed: ['preparing', 'cancelled'],
@@ -2271,6 +2274,7 @@ const OrdersSection: React.FC<{
                 <th className="px-4 py-3 font-bold text-right">Total</th>
                 <th className="px-4 py-3 font-bold">Statut</th>
                 <th className="px-4 py-3 font-bold">Paiement</th>
+                <th className="px-4 py-3 font-bold">SLA</th>
                 <th className="px-4 py-3 font-bold text-right">Actions</th>
               </tr>
             </thead>
@@ -2299,6 +2303,23 @@ const OrdersSection: React.FC<{
                         {o.status}
                       </span>
                     )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {(() => {
+                      const sla = getOrderSla(o, stores);
+                      if (sla.state === 'not_applicable') return <span className="text-slate-400">—</span>;
+                      const tone = sla.state === 'breached'
+                        ? 'bg-red-50 text-[#DC2626]'
+                        : sla.state === 'at_risk'
+                          ? 'bg-orange-50 text-[#F97316]'
+                          : 'bg-emerald-50 text-[#16A34A]';
+                      const label = sla.state === 'breached'
+                        ? 'Dépassé'
+                        : sla.state === 'at_risk'
+                          ? 'À risque'
+                          : `Dans les temps · ${Math.max(0, sla.remainingMinutes ?? 0)} min`;
+                      return <span title={`${sla.stage} · objectif ${sla.targetMinutes} min`} className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
+                    })()}
                   </td>
                   <td className="px-4 py-3">
                     <span

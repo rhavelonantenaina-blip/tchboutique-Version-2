@@ -4496,7 +4496,14 @@ this.posSessions = loaded.posSessions;
       return { ok: false, error: `Transition non autorisée : ${order.status} → ${nextStatus}.` };
     }
 
+    const transitionedAt = new Date().toISOString();
     order.status = nextStatus;
+    order.operationalTimestamps ??= {};
+    if (nextStatus === 'confirmed') order.operationalTimestamps.confirmedAt = transitionedAt;
+    if (nextStatus === 'preparing') order.operationalTimestamps.preparingAt = transitionedAt;
+    if (nextStatus === 'ready') order.operationalTimestamps.readyAt = transitionedAt;
+    if (nextStatus === 'completed') order.operationalTimestamps.completedAt = transitionedAt;
+    if (nextStatus === 'cancelled') order.operationalTimestamps.cancelledAt = transitionedAt;
     for (const alloc of order.storeAllocations) {
       if (actor.role === 'SUPERADMIN' || canAccessStore(actor, alloc.storeId)) {
         alloc.status = nextStatus;

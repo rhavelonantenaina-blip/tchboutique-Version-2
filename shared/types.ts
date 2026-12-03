@@ -1117,6 +1117,14 @@ export interface Order {
   trackingLocation?: DeliveryTrackingLocation;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
+  /** Horodatages métier immuables utilisés pour le suivi opérationnel des SLA. */
+  operationalTimestamps?: {
+    confirmedAt?: string;
+    preparingAt?: string;
+    readyAt?: string;
+    completedAt?: string;
+    cancelledAt?: string;
+  };
   source: 'marketplace' | 'pos' | 'b2b';
   createdAt: string;
 }
