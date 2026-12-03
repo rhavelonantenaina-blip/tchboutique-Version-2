@@ -113,6 +113,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     } else if (!path.startsWith('/auth/login')) {
       // Avoid retrying every protected request with an already-revoked token.
       setAuthToken(null);
+      // Let the application leave the protected shell immediately instead of
+      // rendering every module with the same expired-session banner.
+      window.dispatchEvent(new Event('tb:staff-session-expired'));
     }
   }
 

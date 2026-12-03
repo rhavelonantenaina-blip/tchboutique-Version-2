@@ -9,8 +9,8 @@ export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
   @Post('login')
-  login(@Body() body: StaffLoginDto, @Req() request: Request, @Res() response: Response): void {
-    const result = this.authService.login(body, {
+  async login(@Body() body: StaffLoginDto, @Req() request: Request, @Res() response: Response): Promise<void> {
+    const result = await this.authService.login(body, {
       ipAddress: request.ip || 'local',
       deviceLabel: String(request.headers['user-agent'] ?? 'Navigateur Back-Office').trim().slice(0, 64),
     });

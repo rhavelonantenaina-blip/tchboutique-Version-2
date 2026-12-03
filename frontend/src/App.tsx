@@ -212,6 +212,15 @@ export default function App() {
   }, [refreshSnapshot]);
 
   useEffect(() => {
+    const onStaffSessionExpired = () => {
+      setStaffUser(null);
+      setStaffLoading(false);
+    };
+    window.addEventListener('tb:staff-session-expired', onStaffSessionExpired);
+    return () => window.removeEventListener('tb:staff-session-expired', onStaffSessionExpired);
+  }, []);
+
+  useEffect(() => {
     applyRouteSeo(route, snapshot);
   }, [route, snapshot]);
 

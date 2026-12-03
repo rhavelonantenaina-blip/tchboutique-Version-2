@@ -10,7 +10,14 @@ export class StaffUsersService {
     return { users: this.storeRepository.listManagedStaffUsers(request.staffUser!) };
   }
 
-  create(request: AuthenticatedRequest, input: Record<string, unknown>) {
-    return this.storeRepository.runAtomic(() => this.storeRepository.createManagedStaffUser(request.staffUser!, input));
+  async create(request: AuthenticatedRequest, input: Record<string, unknown>) {
+    const result = this.storeRepository.runAtomic(() => this.storeRepository.createManagedStaffUser(request.staffUser!, input));
+    if (!result.ok) return result;
+    try {
+      await this.storeRepository.flushRemoteSync();
+      return result;
+    } catch {
+      return { ok: false as const, status: 503, error: 'Création non confirmée : la base de données est indisponible.' };
+    }
   }
 }

@@ -13,7 +13,7 @@ import {
 import { StoreRepository } from '../../infrastructure/persistence/store.repository.ts';
 import type { StaffLoginDto } from './dto/staff-login.dto.ts';
 
-type AuthenticationFailure = { ok: false; status: 400 | 401 | 429; error: string; retryAfterSec?: number };
+type AuthenticationFailure = { ok: false; status: 400 | 401 | 429 | 503; error: string; retryAfterSec?: number };
 type AuthenticationSuccess = {
   ok: true;
   user: PublicStaffUser;
@@ -25,7 +25,7 @@ type AuthenticationSuccess = {
 export class AuthService {
   constructor(@Inject(StoreRepository) private readonly storeRepository: StoreRepository) {}
 
-  login(input: StaffLoginDto, context: { ipAddress: string; deviceLabel: string }): AuthenticationSuccess | AuthenticationFailure {
+  async login(input: StaffLoginDto, context: { ipAddress: string; deviceLabel: string }): Promise<AuthenticationSuccess | AuthenticationFailure> {
     const email = String(input.email ?? '').trim().toLowerCase().slice(0, 160);
     const password = String(input.password ?? '');
     if (!email || !password) {
@@ -57,6 +57,15 @@ export class AuthService {
 
     clearLoginFailures(rateKey);
     const session = this.storeRepository.createStaffSession(user, context.deviceLabel, context.ipAddress);
+    try {
+      // Do not issue a session token until it is durable. This is essential for
+      // a restart or a second API instance: otherwise the next request sees a
+      // valid signature but cannot find its server-side session record.
+      await this.storeRepository.flushRemoteSync();
+    } catch {
+      this.storeRepository.revokeStaffSession(session.id);
+      return { ok: false, status: 503, error: 'Connexion indisponible : la session n’a pas pu être enregistrée.' };
+    }
     return {
       ok: true,
       user: sanitizeUser(user),

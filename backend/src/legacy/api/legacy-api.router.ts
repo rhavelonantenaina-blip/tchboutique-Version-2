@@ -3137,9 +3137,15 @@ export function createApiRouter() {
     res.json({ boutiques: dbStore.listBoutiques({ search, lifecycle, organizationId }) });
   });
 
-  router.post('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+  router.post('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.createBoutique(req.staffUser!, req.body ?? {});
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      res.status(503).json({ error: 'Création non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.status(201).json({ boutique: result.store });
   });
 
@@ -3166,12 +3172,18 @@ export function createApiRouter() {
     res.json({ boutique: result.store });
   });
 
-  router.post('/platform/boutiques/:id/admin-invitation', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+  router.post('/platform/boutiques/:id/admin-invitation', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.inviteBoutiqueAdmin(req.staffUser!, String(req.params.id), {
       name: req.body?.name ? String(req.body.name) : undefined,
       email: String(req.body?.email ?? ''),
     });
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      res.status(503).json({ error: 'Invitation non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.status(201).json({ ok: true, userId: result.userId, invitationToken: result.invitationToken });
   });
 

@@ -258,6 +258,7 @@ export class TechBoutiqueStore {
   private remoteSyncQueued = false;
   private remoteSyncing = false;
   private remoteSyncInFlight: Promise<void> | null = null;
+  private remoteSyncFailure: Error | null = null;
 
   catalogVersion = 'v1-initial';
   settings = {
@@ -806,8 +807,10 @@ this.posSessions = loaded.posSessions;
       this.remoteSyncing = true;
       try {
         await this.remotePersistence.saveState(state);
+        this.remoteSyncFailure = null;
       } catch (error) {
-        console.error('[PostgresPersistence] saveState failed:', error);
+        this.remoteSyncFailure = error instanceof Error ? error : new Error(String(error));
+        console.error('[PostgresPersistence] saveState failed:', this.remoteSyncFailure);
         this.remoteSyncQueued = true;
         break;
       } finally {
@@ -823,6 +826,7 @@ this.posSessions = loaded.posSessions;
     if (this.remoteSyncInFlight) {
       await this.remoteSyncInFlight;
     }
+    if (this.remoteSyncFailure) throw this.remoteSyncFailure;
   }
 
   /**

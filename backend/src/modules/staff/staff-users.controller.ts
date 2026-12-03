@@ -17,10 +17,10 @@ export class StaffUsersController {
   }
 
   @Post()
-  create(@Req() request: AuthenticatedRequest, @Body() body: Record<string, unknown>, @Res() response: Response): void {
-    const result = this.users.create(request, body ?? {});
+  async create(@Req() request: AuthenticatedRequest, @Body() body: Record<string, unknown>, @Res() response: Response): Promise<void> {
+    const result = await this.users.create(request, body ?? {});
     if (!result.ok) {
-      response.status(403).json({ error: result.error });
+      response.status('status' in result ? result.status : 403).json({ error: result.error });
       return;
     }
     response.status(201).json({ user: result.user });

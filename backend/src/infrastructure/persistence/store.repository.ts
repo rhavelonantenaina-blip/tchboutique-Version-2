@@ -40,6 +40,10 @@ export class StoreRepository {
     dbStore.revokeStaffSession(sessionId);
   }
 
+  async flushRemoteSync(): Promise<void> {
+    await dbStore.flushRemoteSync();
+  }
+
   listManagedStaffUsers(actor: Parameters<typeof dbStore.listManagedStaffUsers>[0]) {
     return dbStore.listManagedStaffUsers(actor);
   }

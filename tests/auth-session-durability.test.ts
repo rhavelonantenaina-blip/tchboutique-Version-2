@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AuthService } from '../backend/src/modules/auth/auth.service.ts';
+import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
+import type { StoreRepository } from '../backend/src/infrastructure/persistence/store.repository.ts';
+
+function makeRepository(flushRemoteSync: () => Promise<void>): StoreRepository {
+  const store = new TechBoutiqueStore(':memory:');
+  return {
+    findActiveStaffByEmail: (email: string) =>
+      store.staffUsers.find((user) => user.email === email && user.active) ?? null,
+    createStaffSession: (
+      user: Parameters<TechBoutiqueStore['createStaffSession']>[0],
+      device: string,
+      ip: string,
+    ) => store.createStaffSession(user, device, ip),
+    revokeStaffSession: (sessionId?: string) => store.revokeStaffSession(sessionId),
+    flushRemoteSync,
+    getPublicStaffUser: (id: string) => store.getPublicUserById(id),
+    resolveStaffSession: (userId: string, sessionId?: string) => store.resolveStaffSession(userId, sessionId),
+  } as unknown as StoreRepository;
+}
+
+test('staff login does not issue a token when durable session persistence fails', async () => {
+  const service = new AuthService(makeRepository(async () => { throw new Error('database unavailable'); }));
+  const result = await service.login(
+    { email: 'superadmin@techboutique.mg', password: 'SuperAdmin2026!' },
+    { ipAddress: '127.0.0.1', deviceLabel: 'test' },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.status, 503);
+});
+
+test('staff login waits for durable session persistence before succeeding', async () => {
+  let flushed = false;
+  const service = new AuthService(makeRepository(async () => { flushed = true; }));
+  const result = await service.login(
+    { email: 'superadmin@techboutique.mg', password: 'SuperAdmin2026!' },
+    { ipAddress: '127.0.0.1', deviceLabel: 'test' },
+  );
+
+  assert.equal(flushed, true);
+  assert.equal(result.ok, true);
+});
