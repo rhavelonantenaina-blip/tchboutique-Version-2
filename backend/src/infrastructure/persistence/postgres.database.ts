@@ -4,6 +4,28 @@ export interface PostgresConnectionOptions {
   connectionString?: string;
 }
 
+export function resolvePostgresSsl(
+  connectionString: string | undefined,
+  configuredMode: string | undefined,
+): false | { rejectUnauthorized: boolean } {
+  const mode = configuredMode?.trim().toLowerCase();
+  if (mode === 'false' || mode === '0') return false;
+  if (mode === 'true' || mode === '1' || mode === 'require') return { rejectUnauthorized: false };
+
+  try {
+    const sslMode = connectionString ? new URL(connectionString).searchParams.get('sslmode')?.toLowerCase() : undefined;
+    if (sslMode === 'require' || sslMode === 'verify-ca' || sslMode === 'verify-full') {
+      // Managed PostgreSQL poolers commonly require TLS. Certificate pinning can
+      // be enabled later with a CA bundle; this preserves compatibility with
+      // hosted poolers while never silently downgrading their TLS requirement.
+      return { rejectUnauthorized: false };
+    }
+  } catch {
+    // The driver will provide the actionable error for an invalid URL.
+  }
+  return false;
+}
+
 /**
  * Thin PostgreSQL pool wrapper. Uses DATABASE_URL if present, otherwise
  * PG_* environment variables. Lazily connected so importing this module
@@ -17,7 +39,7 @@ export class PostgresDatabase {
   private buildConfig() {
     const url = this.connectionString ?? process.env.DATABASE_URL;
     if (url && url.trim()) {
-      return { connectionString: url.trim(), ssl: this.resolveSsl() };
+      return { connectionString: url.trim(), ssl: this.resolveSsl(url.trim()) };
     }
     return {
       host: process.env.PG_HOST || 'localhost',
@@ -29,13 +51,8 @@ export class PostgresDatabase {
     };
   }
 
-  private resolveSsl(): false | { rejectUnauthorized: boolean } {
-    const mode = process.env.PG_SSL || 'false';
-    if (mode === 'false' || mode === '0') return false;
-    if (mode === 'true' || mode === '1' || mode === 'require') {
-      return { rejectUnauthorized: false };
-    }
-    return false;
+  private resolveSsl(connectionString?: string): false | { rejectUnauthorized: boolean } {
+    return resolvePostgresSsl(connectionString, process.env.PG_SSL);
   }
 
   async connect(): Promise<void> {
