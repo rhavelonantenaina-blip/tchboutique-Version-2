@@ -3022,14 +3022,22 @@ export function createApiRouter() {
     res.json({ assets });
   });
 
-  router.get('/client/media/:id/download', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+  router.get('/client/media/:id/download', clientAuthGuard, async (req: ClientAuthenticatedRequest, res) => {
     const account = req.clientAccount!;
     const result = dbStore.getMediaForDownload(account.id, String(req.params.id));
     if (!result.ok) { res.status(result.status).json({ error: result.error }); return; }
-    const buf = Buffer.from(result.media.contentBase64, 'base64');
-    res.setHeader('Content-Type', result.media.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${result.media.fileName.replace(/"/g, '')}"`);
-    res.send(buf);
+    try {
+      const { getStorage } = await import('../../infrastructure/storage/object-storage.ts');
+      const stored = result.media.storageKey ? getStorage() : null;
+      const buf = stored && result.media.storageKey
+        ? await stored.get(result.media.storageKey)
+        : Buffer.from(result.media.contentBase64, 'base64');
+      res.setHeader('Content-Type', result.media.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${result.media.fileName.replace(/"/g, '')}"`);
+      res.send(buf);
+    } catch {
+      res.status(404).json({ error: 'Fichier indisponible.' });
+    }
   });
 
   // M13 — Paiements client (soumission Mobile Money / Carte + référence SMS)

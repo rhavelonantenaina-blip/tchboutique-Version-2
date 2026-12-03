@@ -5953,12 +5953,13 @@ this.posSessions = loaded.posSessions;
       requiresPayment: input.requiresPayment !== false,
       status: 'ACTIVE',
       createdAt: new Date().toISOString(),
-      contentBase64: input.contentBase64,
+      storageKey,
+      contentBase64,
     };
     this.mediaAssets.push(asset);
     this.addAudit({ entityType: 'store', entityId: input.storeId, action: 'media.upload', actorId: actor.id, actorName: actor.name, storeId: input.storeId, summary: `Média ${asset.title} (${asset.type})` });
     this.save();
-    const { contentBase64: _omit, ...meta } = asset;
+    const { contentBase64: _omit, storageKey: _storageKey, ...meta } = asset;
     return { ok: true, asset: clone(meta) };
   }
 
@@ -5966,7 +5967,7 @@ this.posSessions = loaded.posSessions;
     return this.mediaAssets
       .filter((m) => !storeId || m.storeId === storeId)
       .map((m) => {
-        const { contentBase64: _omit, ...meta } = m;
+        const { contentBase64: _omit, storageKey: _storageKey, ...meta } = m;
         return clone(meta);
       });
   }

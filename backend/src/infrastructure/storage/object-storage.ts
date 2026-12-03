@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { del, get, put } from '@vercel/blob';
 
 export interface ObjectStorage {
   put(key: string, data: Buffer, contentType: string): Promise<string>;
@@ -66,10 +67,37 @@ class S3Storage implements ObjectStorage {
   }
 }
 
+/** Private Vercel Blob storage. Blob paths, not public URLs, are persisted so
+ * downloads always remain authorized by the application route. */
+class VercelBlobStorage implements ObjectStorage {
+  async put(key: string, data: Buffer, contentType: string): Promise<string> {
+    const blob = await put(key, data, {
+      access: 'private',
+      addRandomSuffix: false,
+      contentType,
+    });
+    return blob.pathname;
+  }
+
+  async get(key: string): Promise<Buffer> {
+    const result = await get(key, { access: 'private' });
+    if (!result || result.statusCode !== 200 || !result.stream) throw new Error('Stored object not found.');
+    return Buffer.from(await new Response(result.stream).arrayBuffer());
+  }
+
+  async delete(key: string): Promise<void> {
+    await del(key);
+  }
+}
+
 let storage: ObjectStorage | null = null;
 
 export function getStorage(): ObjectStorage | null {
   if (storage) return storage;
+  if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) {
+    storage = new VercelBlobStorage();
+    return storage;
+  }
   if (process.env.S3_BUCKET) {
     storage = new S3Storage(
       process.env.S3_BUCKET,

@@ -1386,6 +1386,8 @@ export interface MediaAsset {
   requiresPayment: boolean;
   status: 'ACTIVE' | 'DISABLED';
   createdAt: string;
+  /** Private object-store pathname. Never expose this field in public listings. */
+  storageKey?: string;
 }
 
 // M13 — Paiements Mobile Money / Carte (validation caisse → admin → propriétaire)
