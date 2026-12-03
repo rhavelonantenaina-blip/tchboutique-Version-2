@@ -1706,6 +1706,9 @@ export interface ReturnRequest {
   reason: string;
   status: 'requested' | 'approved' | 'refunded' | 'rejected';
   createdAt: string;
+  decidedAt?: string;
+  decidedById?: string;
+  decisionReason?: string;
 }
 
 export interface QuoteRequest {

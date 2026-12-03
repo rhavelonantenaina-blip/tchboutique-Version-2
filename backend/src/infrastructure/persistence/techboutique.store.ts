@@ -6811,6 +6811,55 @@ this.posSessions = loaded.posSessions;
     return { ok: true, order: clone(order) };
   }
 
+  listReturnRequests(actor: PublicStaffUser): ReturnRequest[] {
+    return this.returnRequests
+      .filter((request) => {
+        const order = this.orders.find((candidate) => candidate.id === request.orderId);
+        return Boolean(order && (actor.role === 'SUPERADMIN' || order.storeAllocations.some((allocation) => canAccessStore(actor, allocation.storeId))));
+      })
+      .map((request) => clone(request));
+  }
+
+  decideReturnRequest(
+    actor: PublicStaffUser,
+    requestId: string,
+    decision: 'approved' | 'rejected',
+    reason: string,
+  ): { ok: true; returnRequest: ReturnRequest } | { ok: false; error: string } {
+    const request = this.returnRequests.find((candidate) => candidate.id === requestId);
+    const order = request && this.orders.find((candidate) => candidate.id === request.orderId);
+    if (!request || !order) return { ok: false, error: 'Demande de retour introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !order.storeAllocations.some((allocation) => canAccessStore(actor, allocation.storeId))) {
+      return { ok: false, error: 'Boutique non autorisée pour ce retour.' };
+    }
+    if (request.status !== 'requested') return { ok: false, error: 'Cette demande a déjà été traitée.' };
+
+    request.status = decision;
+    request.decidedAt = new Date().toISOString();
+    request.decidedById = actor.id;
+    request.decisionReason = reason.slice(0, 500);
+    this.addAudit({
+      entityType: 'order', entityId: order.id, action: `return.${decision}`, actorId: actor.id, actorName: actor.name,
+      storeId: order.storeAllocations[0]?.storeId ?? null, summary: `Retour ${decision} pour ${order.orderNumber}`,
+    });
+    this.save();
+    return { ok: true, returnRequest: clone(request) };
+  }
+
+  refundReturnRequest(actor: PublicStaffUser, requestId: string, reason: string): { ok: true; order: Order } | { ok: false; error: string } {
+    const request = this.returnRequests.find((candidate) => candidate.id === requestId);
+    if (!request) return { ok: false, error: 'Demande de retour introuvable.' };
+    if (request.status !== 'approved') return { ok: false, error: 'Le retour doit être approuvé avant remboursement.' };
+    const result = this.refundOrder(actor, request.orderId, reason);
+    if (!result.ok) return result;
+    request.status = 'refunded';
+    request.decidedAt = new Date().toISOString();
+    request.decidedById = actor.id;
+    request.decisionReason = reason.slice(0, 500);
+    this.save();
+    return result;
+  }
+
   private findClientAccountForOrder(order: Order): ClientAccount | undefined {
     return this.clientAccounts.find(
       (c) =>

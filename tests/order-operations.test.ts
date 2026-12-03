@@ -26,6 +26,7 @@ test('an unrelated store cannot view or decide another store return', () => {
   const owner = store.getPublicUserById('usr-admin-technova')!;
   const outsider = store.getPublicUserById('usr-admin-modastyle')!;
   const order = store.orders.find((candidate) => candidate.storeAllocations.some((allocation) => allocation.storeId === 'store-technova'))!;
+  order.storeAllocations = order.storeAllocations.filter((allocation) => allocation.storeId === 'store-technova');
   store.returnRequests.push({ id: 'ret-operations-2', orderId: order.id, orderNumber: order.orderNumber, itemSummary: 'Produit', reason: 'Défectueux', status: 'requested', createdAt: new Date().toISOString() });
 
   assert.equal(store.listReturnRequests(owner).length, 1);
