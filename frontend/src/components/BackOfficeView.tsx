@@ -50,6 +50,7 @@ import type {
   Customer,
   Order,
   OrderStatus,
+  ReturnRequest,
   PosSession,
   Product,
   ProductVariant,
@@ -154,6 +155,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [duplicates, setDuplicates] = useState<{ primary: Customer; duplicate: Customer; reason: string }[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
   const [users, setUsers] = useState<PublicStaffUser[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionRecord[]>([]);
@@ -178,6 +180,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     setCustomers([]);
     setDuplicates([]);
     setOrders([]);
+    setReturnRequests([]);
     setUsers([]);
     setStores([]);
     setSubscriptions([]);
@@ -231,7 +234,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       }
 
       if (hasPermission(staffUser, 'orders.view')) {
-        addTask('commandes', apiRequest<{ orders: Order[] }>('/orders'), (r) => setOrders(r.orders));
+        addTask('commandes', apiRequest<{ orders: Order[]; returnRequests: ReturnRequest[] }>('/orders'), (r) => {
+          setOrders(r.orders);
+          setReturnRequests(r.returnRequests);
+        });
       }
 
       if (hasPermission(staffUser, 'pos.sell')) {
@@ -777,6 +783,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
             {activeModule === 'orders' && (
               <OrdersSection
                 orders={orders}
+                returnRequests={returnRequests}
                 canManage={hasPermission(staffUser, 'orders.manage')}
                 onReload={async () => {
                   await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
@@ -2144,10 +2151,11 @@ const StockSection: React.FC<{
 
 const OrdersSection: React.FC<{
   orders: Order[];
+  returnRequests: ReturnRequest[];
   canManage: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
-}> = ({ orders, canManage, onReload, onNotify }) => {
+}> = ({ orders, returnRequests, canManage, onReload, onNotify }) => {
   async function handleConfirmPayment(order: Order) {
     try {
       await apiRequest(`/orders/${order.id}/payment`, {
@@ -2191,6 +2199,33 @@ const OrdersSection: React.FC<{
     }
   }
 
+  async function handleReturnDecision(request: ReturnRequest, decision: 'approved' | 'rejected') {
+    const reason = window.prompt(
+      decision === 'approved' ? 'Motif de validation du retour :' : 'Motif du refus :',
+      decision === 'approved' ? 'Retour validé par le service opérations' : '',
+    );
+    if (!reason) return;
+    try {
+      await apiRequest(`/orders/returns/${request.id}/decision`, { method: 'POST', body: JSON.stringify({ decision, reason }) });
+      await onReload();
+      onNotify({ type: 'ok', text: `Retour ${decision === 'approved' ? 'approuvé' : 'refusé'}.` });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Décision impossible.' });
+    }
+  }
+
+  async function handleReturnRefund(request: ReturnRequest) {
+    const reason = window.prompt('Motif du remboursement :', 'Retour réceptionné et remboursé');
+    if (!reason) return;
+    try {
+      await apiRequest(`/orders/returns/${request.id}/refund`, { method: 'POST', body: JSON.stringify({ reason }) });
+      await onReload();
+      onNotify({ type: 'ok', text: `Retour ${request.orderNumber} remboursé.` });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Remboursement impossible.' });
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -2199,6 +2234,18 @@ const OrdersSection: React.FC<{
           Ventilation multi-boutiques, confirmation séparée des paiements, avancement et avoirs.
         </p>
       </div>
+
+      {returnRequests.length > 0 && (
+        <section className="tb-dash-card overflow-x-auto">
+          <div className="flex items-center justify-between border-b border-[#E9D7FF] bg-[#FAF5FF] px-4 py-3">
+            <div><h2 className="font-display text-sm font-bold text-[#4C1D95]">File retours &amp; remboursements</h2><p className="text-[11px] text-slate-600">Chaque décision est journalisée et limitée à votre périmètre boutique.</p></div>
+            <span className="rounded-full bg-orange-100 px-2 py-1 text-xs font-bold text-orange-700">{returnRequests.filter((request) => request.status === 'requested').length} à traiter</span>
+          </div>
+          <table className="w-full text-left text-xs"><thead className="border-b border-[#E9D7FF] text-[#4C1D95]"><tr><th className="px-4 py-3">Commande</th><th className="px-4 py-3">Motif</th><th className="px-4 py-3">Statut</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
+            <tbody className="divide-y divide-[#E2E8F0]">{returnRequests.map((request) => <tr key={request.id}><td className="px-4 py-3 font-mono font-bold text-[#4C1D95]">{request.orderNumber}</td><td className="px-4 py-3">{request.reason}</td><td className="px-4 py-3">{request.status}</td><td className="px-4 py-3 text-right">{canManage && request.status === 'requested' && <><button type="button" onClick={() => void handleReturnDecision(request, 'approved')} className="mr-3 text-emerald-700 hover:underline">Approuver</button><button type="button" onClick={() => void handleReturnDecision(request, 'rejected')} className="text-red-700 hover:underline">Refuser</button></>}{canManage && request.status === 'approved' && <button type="button" onClick={() => void handleReturnRefund(request)} className="text-[#4C1D95] hover:underline">Rembourser</button>}</td></tr>)}</tbody>
+          </table>
+        </section>
+      )}
 
       {orders.length === 0 ? (
         <div className="tb-dash-card p-10 text-center text-sm text-slate-500">

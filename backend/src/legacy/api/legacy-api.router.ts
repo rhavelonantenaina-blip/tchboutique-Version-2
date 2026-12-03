@@ -4154,7 +4154,27 @@ export function createApiRouter() {
         ? true
         : o.storeAllocations.some((alloc) => canAccessStore(actor, alloc.storeId)),
     );
-    res.json({ orders, payments: dbStore.payments });
+    res.json({ orders, payments: dbStore.payments, returnRequests: dbStore.listReturnRequests(actor) });
+  });
+
+  router.post('/orders/returns/:id/decision', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
+    const decision = req.body?.decision === 'approved' || req.body?.decision === 'rejected' ? req.body.decision : null;
+    const reason = sanitizeText(req.body?.reason ?? '', 500);
+    if (!decision || reason.length < 3) {
+      res.status(400).json({ error: 'Décision et motif (3 caractères minimum) requis.' });
+      return;
+    }
+    const result = dbStore.decideReturnRequest(req.staffUser!, String(req.params.id), decision, reason);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json(result);
+  });
+
+  router.post('/orders/returns/:id/refund', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
+    const reason = sanitizeText(req.body?.reason ?? '', 500);
+    if (reason.length < 3) { res.status(400).json({ error: 'Motif de remboursement requis.' }); return; }
+    const result = dbStore.refundReturnRequest(req.staffUser!, String(req.params.id), reason);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json(result);
   });
 
   router.patch('/orders/:id/status', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
