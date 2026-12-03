@@ -11,11 +11,26 @@ function superadmin(store: TechBoutiqueStore) {
   return pub;
 }
 
+let nextAdminNumber = 0;
+function createBoutique(
+  store: TechBoutiqueStore,
+  actor: ReturnType<typeof superadmin>,
+  input: { name: string; code?: string },
+) {
+  nextAdminNumber += 1;
+  return store.createBoutique(actor, {
+    ...input,
+    adminName: `Admin ${nextAdminNumber}`,
+    adminEmail: `boutique-admin-${nextAdminNumber}@example.mg`,
+    adminPassword: 'AdminPassword2026!',
+  });
+}
+
 // ST-M01-013: création valide → BROUILLON
 test('ST-M01-013: create boutique BROUILLON', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  const res = store.createBoutique(sa, { name: 'Boutique Test', code: 'BTQ-TEST-1' });
+  const res = createBoutique(store, sa, { name: 'Boutique Test', code: 'BTQ-TEST-1' });
   assert.equal(res.ok, true);
   if (!res.ok) return;
   assert.equal(res.store.lifecycle, 'BROUILLON');
@@ -25,8 +40,8 @@ test('ST-M01-013: create boutique BROUILLON', () => {
 test('ST-M01-015: duplicate code rejected', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  store.createBoutique(sa, { name: 'A', code: 'DUP-1' });
-  const res = store.createBoutique(sa, { name: 'B', code: 'DUP-1' });
+  createBoutique(store, sa, { name: 'A', code: 'DUP-1' });
+  const res = createBoutique(store, sa, { name: 'B', code: 'DUP-1' });
   assert.equal(res.ok, false);
 });
 
@@ -44,14 +59,58 @@ test('ST-M01: superadmin can create boutique and edit its public about details',
     assert.equal(login.status, 200);
     const { token } = await login.json() as { token: string };
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const initialAdminEmail = `admin-api-${Date.now()}@example.mg`;
+
+    const incompleteCreate = await fetch(`${baseUrl}/platform/boutiques`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ name: 'Boutique sans accès', code: `NO-ADMIN-${Date.now()}` }),
+    });
+    assert.equal(incompleteCreate.status, 400);
 
     const create = await fetch(`${baseUrl}/platform/boutiques`, {
       method: 'POST',
       headers: auth,
-      body: JSON.stringify({ name: 'Boutique API', code: `API-${Date.now()}`, city: 'Antananarivo' }),
+      body: JSON.stringify({
+        name: 'Boutique API',
+        code: `API-${Date.now()}`,
+        city: 'Antananarivo',
+        adminName: 'Admin Boutique API',
+        adminEmail: initialAdminEmail,
+        adminPassword: 'AdminApiPassword2026!',
+      }),
     });
     assert.equal(create.status, 201);
-    const { boutique } = await create.json() as { boutique: { id: string } };
+    const createPayload = await create.json() as { boutique: { id: string } };
+    const { boutique } = createPayload;
+    assert.equal(JSON.stringify(createPayload).includes('AdminApiPassword2026!'), false);
+
+    const initialAdminLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: initialAdminEmail, password: 'AdminApiPassword2026!' }),
+    });
+    assert.equal(initialAdminLogin.status, 200);
+    const { user: createdAdmin, token: initialAdminToken } = await initialAdminLogin.json() as {
+      user: { role: string; storeIds: string[] };
+      token: string;
+    };
+    assert.equal(createdAdmin.role, 'ADMIN');
+    assert.deepEqual(createdAdmin.storeIds, [boutique.id]);
+    const newShopEmployeeCreate = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${initialAdminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Employé de la nouvelle boutique',
+        email: `employee-${Date.now()}@example.mg`,
+        password: 'EmployeePassword2026!',
+        role: 'CASHIER',
+      }),
+    });
+    assert.equal(newShopEmployeeCreate.status, 201);
+    const { user: newShopEmployee } = await newShopEmployeeCreate.json() as { user: { role: string; storeIds: string[] } };
+    assert.equal(newShopEmployee.role, 'CASHIER');
+    assert.deepEqual(newShopEmployee.storeIds, [boutique.id]);
 
     const update = await fetch(`${baseUrl}/platform/boutiques/${boutique.id}`, {
       method: 'PATCH',
@@ -90,7 +149,7 @@ test('ST-M01: superadmin can create boutique and edit its public about details',
     assert.equal(adminLogin.status, 200);
     const { token: adminToken } = await adminLogin.json() as { token: string };
     const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
-    const employeeCreate = await fetch(`${baseUrl}/users`, {
+    const seededEmployeeCreate = await fetch(`${baseUrl}/users`, {
       method: 'POST',
       headers: adminAuth,
       body: JSON.stringify({
@@ -100,10 +159,10 @@ test('ST-M01: superadmin can create boutique and edit its public about details',
         role: 'CASHIER',
       }),
     });
-    assert.equal(employeeCreate.status, 201);
-    const { user: employee } = await employeeCreate.json() as { user: { id: string } };
+    assert.equal(seededEmployeeCreate.status, 201);
+    const { user: seededEmployee } = await seededEmployeeCreate.json() as { user: { id: string } };
 
-    const employeePromotion = await fetch(`${baseUrl}/users/${employee.id}`, {
+    const employeePromotion = await fetch(`${baseUrl}/users/${seededEmployee.id}`, {
       method: 'PATCH',
       headers: adminAuth,
       body: JSON.stringify({ role: 'ADMIN' }),
@@ -126,8 +185,8 @@ test('only superadmin can create or update boutique details', () => {
   const sa = superadmin(store);
   const adminUser = store.staffUsers.find((user) => user.role === 'ADMIN' && user.active)!;
   const { passwordHash: _omit, ...admin } = adminUser;
-  assert.equal(store.createBoutique(admin, { name: 'Création interdite', code: 'ABOUT-FORBIDDEN' }).ok, false);
-  const boutique = store.createBoutique(sa, { name: 'Fiche protégée', code: 'ABOUT-LOCKED' });
+  assert.equal(createBoutique(store, admin, { name: 'Création interdite', code: 'ABOUT-FORBIDDEN' }).ok, false);
+  const boutique = createBoutique(store, sa, { name: 'Fiche protégée', code: 'ABOUT-LOCKED' });
   assert.equal(boutique.ok, true);
   if (!boutique.ok) return;
 
@@ -139,7 +198,7 @@ test('only superadmin can create or update boutique details', () => {
 test('ST-M01-055: transition requires motif', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  const b = store.createBoutique(sa, { name: 'M', code: 'MOTIF-1' });
+  const b = createBoutique(store, sa, { name: 'M', code: 'MOTIF-1' });
   if (!b.ok) return;
   const res = store.transitionBoutique(sa, b.store.id, 'activate', '');
   assert.equal(res.ok, false);
@@ -149,7 +208,7 @@ test('ST-M01-055: transition requires motif', () => {
 test('ST-M01-036/038: activate then suspend', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  const b = store.createBoutique(sa, { name: 'C', code: 'LIFE-1' });
+  const b = createBoutique(store, sa, { name: 'C', code: 'LIFE-1' });
   if (!b.ok) return;
   const act = store.transitionBoutique(sa, b.store.id, 'activate', 'Prête');
   assert.equal(act.ok, true);
@@ -163,7 +222,7 @@ test('ST-M01-036/038: activate then suspend', () => {
 test('ST-M01-044: direct ACTIVE→ARCHIVEE refused', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  const b = store.createBoutique(sa, { name: 'D', code: 'ARC-1' });
+  const b = createBoutique(store, sa, { name: 'D', code: 'ARC-1' });
   if (!b.ok) return;
   store.transitionBoutique(sa, b.store.id, 'activate', 'ok');
   const res = store.transitionBoutique(sa, b.store.id, 'archive', 'clôture');
@@ -174,7 +233,7 @@ test('ST-M01-044: direct ACTIVE→ARCHIVEE refused', () => {
 test('ST-M01-023: admin invitation creates membership', () => {
   const store = new TechBoutiqueStore(':memory:');
   const sa = superadmin(store);
-  const b = store.createBoutique(sa, { name: 'E', code: 'INV-1' });
+  const b = createBoutique(store, sa, { name: 'E', code: 'INV-1' });
   if (!b.ok) return;
   const inv = store.inviteBoutiqueAdmin(sa, b.store.id, { name: 'Admin E', email: 'admin.e@example.com' });
   assert.equal(inv.ok, true);

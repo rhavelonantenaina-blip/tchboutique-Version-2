@@ -5289,11 +5289,33 @@ this.posSessions = loaded.posSessions;
 
   createBoutique(
     actor: PublicStaffUser,
-    input: { name: string; code?: string; slug?: string; organizationId?: string; city?: string; address?: string },
+    input: {
+      name: string;
+      code?: string;
+      slug?: string;
+      organizationId?: string;
+      city?: string;
+      address?: string;
+      adminName: unknown;
+      adminEmail: unknown;
+      adminPassword: unknown;
+    },
   ): { ok: true; store: Store } | { ok: false; error: string } {
     if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
     const name = String(input.name ?? '').trim().slice(0, 180);
     if (!name) return { ok: false, error: 'Nom requis.' };
+    const adminName = String(input.adminName ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 120);
+    if (!adminName) return { ok: false, error: 'Nom de l’administrateur initial requis.' };
+    const adminEmail = String(input.adminEmail ?? '').trim().toLowerCase().slice(0, 160);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+      return { ok: false, error: 'Adresse e-mail de l’administrateur invalide.' };
+    }
+    if (this.staffUsers.some((user) => user.email.toLowerCase() === adminEmail)) {
+      return { ok: false, error: 'Cet e-mail est déjà utilisé par un autre compte.' };
+    }
+    const adminPassword = String(input.adminPassword ?? '');
+    const passwordCheck = validatePasswordStrength(adminPassword);
+    if (!passwordCheck.ok) return passwordCheck;
     const code = (input.code?.trim().toUpperCase() || `BTQ-${crypto.randomUUID().slice(0, 6).toUpperCase()}`).slice(0, 40);
     if (this.stores.some((s) => s.code?.toUpperCase() === code)) return { ok: false, error: 'Code déjà utilisé.' };
     const baseSlug = (input.slug?.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 180);
@@ -5320,7 +5342,29 @@ this.posSessions = loaded.posSessions;
       lifecycle: 'BROUILLON',
       createdAt: now,
     };
+    const admin: StaffUser = {
+      id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+      name: adminName,
+      email: adminEmail,
+      role: 'ADMIN',
+      storeIds: [store.id],
+      permissions: ROLE_PERMISSIONS.ADMIN,
+      active: true,
+      passwordHash: hashPassword(adminPassword),
+    };
+    const membership: Membership = {
+      id: `mem-${crypto.randomUUID().slice(0, 8)}`,
+      userId: admin.id,
+      organizationId: store.organizationId ?? '',
+      boutiqueId: store.id,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      createdAt: now,
+      updatedAt: now,
+    };
     this.stores.push(store);
+    this.staffUsers.push(admin);
+    this.memberships.push(membership);
     this.addAudit({
       entityType: 'store',
       entityId: store.id,
@@ -5329,6 +5373,15 @@ this.posSessions = loaded.posSessions;
       actorName: actor.name,
       storeId: store.id,
       summary: `Création boutique ${store.name} (${code})`,
+    });
+    this.addAudit({
+      entityType: 'user',
+      entityId: admin.id,
+      action: 'boutique.admin_created',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `Création du compte ADMIN ${admin.email} pour ${store.name}`,
     });
     this.save();
     return { ok: true, store: clone(store) };

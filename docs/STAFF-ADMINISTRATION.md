@@ -6,13 +6,13 @@ Le système d'authentification et de gestion du personnel utilise **NestJS uniqu
 
 - **Sécurité maximale** : aucun superadmin ne peut être créé depuis l'interface
 - **Bootstrap sécurisé** : le premier superadmin est provisionné uniquement par variables d'environnement
-- **Délégation contrôlée** : le superadmin crée les boutiques et invite leur administrateur initial; l'ADMIN crée uniquement les comptes de ses employés
+- **Délégation contrôlée** : le superadmin crée la boutique et son compte ADMIN initial; l'ADMIN crée uniquement les comptes de ses employés
 
 ## Hiérarchie des rôles
 
 ```
 SUPERADMIN (unique, provisionné au bootstrap)
-    └── ADMIN (boutique, invité depuis la fiche boutique)
+    └── ADMIN (boutique, créé avec la boutique par le superadmin)
             ├── MANAGER (créé par ADMIN)
             └── CASHIER (créé par ADMIN)
 ```
@@ -116,7 +116,7 @@ Content-Type: application/json
 
 **Permissions :**
 
-- `SUPERADMIN` : ne peut pas créer des comptes employés via cette route; il invite l'ADMIN initial depuis la fiche boutique
+- `SUPERADMIN` : ne peut pas créer des comptes employés via cette route; il configure le compte ADMIN initial lors de la création d'une boutique
 - `ADMIN` : peut créer `MANAGER`, `CASHIER` uniquement pour ses propres boutiques
 - **Tous** : tentative de créer un `SUPERADMIN` → **403 refusé**
 
@@ -134,9 +134,9 @@ Content-Type: application/json
 {
   "user": {
     "id": "usr-new12345",
-    "name": "Nouvel Admin",
-    "email": "nouvel.admin@example.mg",
-    "role": "ADMIN",
+    "name": "Nouvel employé",
+    "email": "nouvel.employe@example.mg",
+    "role": "CASHIER",
     "storeIds": ["store-technova"],
     "permissions": [...],
     "active": true
@@ -161,7 +161,7 @@ Accès complet à toutes les fonctionnalités :
 
 - Gestion des boutiques (création, modification, activation/désactivation)
 - Gestion des abonnements (plans, paiements, renouvellements)
-- Gestion des boutiques et invitation de leur ADMIN initial; consultation des utilisateurs selon les permissions
+- Gestion des boutiques et création de leur compte ADMIN initial; consultation des utilisateurs selon les permissions
 - Accès à tous les catalogues, commandes, paiements de toutes les boutiques
 - Configuration des destinations de paiement globales
 
@@ -250,7 +250,7 @@ npm test tests/staff-administration.test.ts
 - [ ] Configurer `BOOTSTRAP_SUPERADMIN_EMAIL`, `BOOTSTRAP_SUPERADMIN_PASSWORD`, `BOOTSTRAP_SUPERADMIN_NAME`
 - [ ] Démarrer l'application une première fois en production
 - [ ] Vérifier que le superadmin peut se connecter
-- [ ] Créer une boutique, puis inviter son ADMIN initial depuis la fiche boutique
+- [ ] Créer une boutique avec le compte et mot de passe de son ADMIN initial
 - [ ] Retirer les variables `BOOTSTRAP_SUPERADMIN_*` de l'environnement (optionnel, mais recommandé)
 - [ ] Archiver les identifiants du superadmin dans un coffre-fort (1Password, Bitwarden, etc.)
 - [ ] Activer les logs d'audit et les sauvegardes automatiques
