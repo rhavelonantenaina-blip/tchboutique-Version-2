@@ -714,10 +714,10 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     this.remotePersistence = persistence;
     if (remote && options.preferRemote !== false) {
       this.hydrateFromState(remote);
-      // A durable catalogue can predate a seed/data migration. Repair only
-      // known demo placeholders after hydration, before serving the storefront.
-      this.ensureCatalogImages();
-      await this.flushRemoteSync();
+      // Never alter an existing production database merely because an API
+      // process starts. Catalog image repair remains an explicit, audited
+      // administration action; implicit boot-time writes can overwrite a
+      // concurrent update and invalidate active sessions/messages.
     } else {
       // Initialisation explicite : ne pas masquer une erreur d'écriture.
       await persistence.saveState(this.buildPersistedState());

@@ -5,12 +5,13 @@ import type { AuthenticatedRequest } from '../../../legacy/security/security.ts'
 import type { Permission, PublicStaffUser } from '../../../../../shared/types.ts';
 import { hasPermission } from '../../../../../shared/rules.ts';
 
-function readStaffToken(req: AuthenticatedRequest): { token: string; transport: 'bearer' | 'cookie' } | null {
+function readStaffTokens(req: AuthenticatedRequest): Array<{ token: string; transport: 'bearer' | 'cookie' }> {
+  const candidates: Array<{ token: string; transport: 'bearer' | 'cookie' }> = [];
   const auth = req.headers.authorization;
-  if (auth?.startsWith('Bearer ')) return { token: auth.slice(7).trim(), transport: 'bearer' };
+  if (auth?.startsWith('Bearer ')) candidates.push({ token: auth.slice(7).trim(), transport: 'bearer' });
   const cookies = parseCookies(req.headers.cookie);
-  if (cookies.tb_session) return { token: cookies.tb_session, transport: 'cookie' };
-  return null;
+  if (cookies.tb_session) candidates.push({ token: cookies.tb_session, transport: 'cookie' });
+  return candidates;
 }
 
 /**
@@ -22,22 +23,21 @@ function readStaffToken(req: AuthenticatedRequest): { token: string; transport: 
 export class StaffAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const found = readStaffToken(req);
-    if (!found) throw new UnauthorizedException('Session authentifiée requise.');
+    const candidates = readStaffTokens(req);
+    if (candidates.length === 0) throw new UnauthorizedException('Session authentifiée requise.');
 
-    const payload = verifySessionToken(found.token);
-    if (!payload || payload.role === 'CLIENT') {
-      throw new UnauthorizedException('Session invalide ou expirée.');
-    }
-    const user = dbStore.getPublicUserById(payload.userId);
-    if (!user || !user.active) {
-      throw new UnauthorizedException('Compte utilisateur inactif ou introuvable.');
-    }
-    if (!dbStore.resolveStaffSession(payload.userId, payload.sessionId)) {
-      throw new UnauthorizedException('Session staff révoquée ou expirée.');
-    }
+    const resolved = candidates.find((candidate) => {
+      const payload = verifySessionToken(candidate.token);
+      if (!payload || payload.role === 'CLIENT') return false;
+      const user = dbStore.getPublicUserById(payload.userId);
+      return Boolean(user?.active && dbStore.resolveStaffSession(payload.userId, payload.sessionId));
+    });
+    if (!resolved) throw new UnauthorizedException('Session invalide, révoquée ou expirée.');
 
-    if (found.transport === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const payload = verifySessionToken(resolved.token)!;
+    const user = dbStore.getPublicUserById(payload.userId)!;
+
+    if (resolved.transport === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const cookies = parseCookies(req.headers.cookie);
       const csrfCookie = cookies.tb_csrf;
       const csrfHeader = req.headers['x-csrf-token'];
@@ -48,7 +48,7 @@ export class StaffAuthGuard implements CanActivate {
 
     req.staffUser = user as PublicStaffUser;
     req.staffSessionId = payload.sessionId;
-    req.authTransport = found.transport;
+    req.authTransport = resolved.transport;
     return true;
   }
 }

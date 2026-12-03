@@ -33,6 +33,12 @@ function resolveApiBaseUrl(value: string | undefined): string {
 }
 
 const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL as string | undefined);
+// Same-origin browsers authenticate with the HttpOnly session cookie. Keeping a
+// duplicate Bearer token in localStorage both weakens XSS resistance and lets a
+// revoked old token override the valid cookie. Native builds use an explicit
+// API base URL and retain the Bearer transport because their cookie jar is not
+// reliably shared with the remote API.
+const PERSIST_STAFF_BEARER = API_BASE_URL !== '';
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}/api/v1${path}`;
@@ -42,9 +48,9 @@ let bearerToken: string | null = null;
 let clientBearerToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
-  bearerToken = token;
+  bearerToken = PERSIST_STAFF_BEARER ? token : null;
   try {
-    if (token) localStorage.setItem('tb_staff_token', token);
+    if (token && PERSIST_STAFF_BEARER) localStorage.setItem('tb_staff_token', token);
     else localStorage.removeItem('tb_staff_token');
   } catch {
     /* stockage indisponible */
@@ -53,6 +59,11 @@ export function setAuthToken(token: string | null): void {
 
 export function getStoredStaffToken(): string | null {
   try {
+    if (!PERSIST_STAFF_BEARER) {
+      // Remove a legacy web token once, then defer to the HttpOnly cookie.
+      localStorage.removeItem('tb_staff_token');
+      return null;
+    }
     return localStorage.getItem('tb_staff_token');
   } catch {
     return null;
@@ -100,7 +111,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     if (path.startsWith('/client/')) {
       clientBearerToken = null;
     } else if (!path.startsWith('/auth/login')) {
-      bearerToken = null;
+      // Avoid retrying every protected request with an already-revoked token.
+      setAuthToken(null);
     }
   }
 

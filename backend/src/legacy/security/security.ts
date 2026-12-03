@@ -320,38 +320,37 @@ export function createStaffAuthGuard(
     const authHeader = req.headers.authorization;
     const cookies = parseCookies(req.headers.cookie);
 
-    let token: string | null = null;
-    let transport: 'bearer' | 'cookie' | null = null;
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-      transport = 'bearer';
-    } else if (cookies.tb_session) {
-      token = cookies.tb_session;
-      transport = 'cookie';
+    const candidates: Array<{ token: string; transport: 'bearer' | 'cookie' }> = [];
+    if (authHeader?.startsWith('Bearer ')) {
+      candidates.push({ token: authHeader.slice(7).trim(), transport: 'bearer' });
+    }
+    if (cookies.tb_session) {
+      candidates.push({ token: cookies.tb_session, transport: 'cookie' });
     }
 
-    if (!token || !transport) {
+    if (candidates.length === 0) {
       res.status(401).json({ error: 'Session authentifiée requise.' });
       return;
     }
 
-    const payload = verifySessionToken(token);
-    if (!payload || payload.role === 'CLIENT') {
-      res.status(401).json({ error: 'Session invalide ou expirée.' });
+    // A web session uses an HttpOnly cookie. A stale token left by an older
+    // mobile/web build must not lock that browser out when its current cookie
+    // is still valid. Prefer Bearer when it is valid, otherwise try the cookie.
+    const resolved = candidates.find(({ token, transport }) => {
+      const payload = verifySessionToken(token);
+      if (!payload || payload.role === 'CLIENT') return false;
+      const user = findPublicUserById(payload.userId);
+      if (!user || !user.active) return false;
+      return !resolveStaffSession || resolveStaffSession(payload.userId, payload.sessionId);
+    });
+    if (!resolved) {
+      res.status(401).json({ error: 'Session invalide, révoquée ou expirée.' });
       return;
     }
 
-    const user = findPublicUserById(payload.userId);
-    if (!user || !user.active) {
-      res.status(401).json({ error: 'Compte utilisateur inactif ou introuvable.' });
-      return;
-    }
-
-    if (resolveStaffSession && !resolveStaffSession(payload.userId, payload.sessionId)) {
-      res.status(401).json({ error: 'Session staff révoquée ou expirée.' });
-      return;
-    }
+    const payload = verifySessionToken(resolved.token)!;
+    const user = findPublicUserById(payload.userId)!;
+    const transport = resolved.transport;
 
     // CSRF validation for cookie-authenticated state-changing requests
     if (transport === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
