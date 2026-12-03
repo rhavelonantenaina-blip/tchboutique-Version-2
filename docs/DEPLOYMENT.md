@@ -37,6 +37,24 @@ Conserver une seule instance API tant que la persistance repose sur un
 instantané complet ; le passage à plusieurs instances exige ensuite des
 écritures PostgreSQL transactionnelles par entité.
 
+### Variables Vercel
+
+Dans **Project Settings → Environment Variables**, configurer pour Production :
+
+| Variable | Valeur |
+|---|---|
+| `DB_DRIVER` | `postgres` |
+| `DATABASE_URL` | URL PostgreSQL poolée, conservée comme secret |
+| `SESSION_SECRET` | Secret aléatoire d'au moins 32 caractères |
+| `SEED_MODE` | `none` |
+
+Après rotation, saisir `DATABASE_URL` directement dans Vercel et redéployer;
+ne pas la placer dans `vercel.json`, le dépôt ou le chat. `SEED_MODE=none`
+conserve les données déjà présentes. Sur une base vide, il ne crée aucune
+donnée de démonstration et seul le compte superadmin de bootstrap est créé.
+En production, le mode `mock` est refusé et, si `SEED_MODE` est omis, le mode
+`none` est appliqué.
+
 Ce guide couvre les 4 étapes de mise en production :
 
 1. Provisionner le superadmin (compte initial)

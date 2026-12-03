@@ -156,6 +156,20 @@ function normalizePhone(input: string): string {
   return input.replace(/[^0-9+]/g, '').trim();
 }
 
+type SeedMode = 'mock' | 'real' | 'none';
+
+function resolveSeedMode(): SeedMode {
+  const configured = process.env.SEED_MODE?.trim().toLowerCase();
+  const mode = configured || (process.env.NODE_ENV === 'production' ? 'none' : 'mock');
+  if (mode !== 'mock' && mode !== 'real' && mode !== 'none') {
+    throw new Error(`SEED_MODE invalide (${mode}). Valeurs autorisées : mock, real, none.`);
+  }
+  if (process.env.NODE_ENV === 'production' && mode === 'mock') {
+    throw new Error('SEED_MODE=mock est interdit en production.');
+  }
+  return mode;
+}
+
 export class TechBoutiqueStore {
   stores: Store[] = clone(INITIAL_STORES);
   categories: Category[] = clone(INITIAL_CATEGORIES);
@@ -259,6 +273,7 @@ export class TechBoutiqueStore {
   private remoteSyncing = false;
   private remoteSyncInFlight: Promise<void> | null = null;
   private remoteSyncFailure: Error | null = null;
+  private readonly seedMode: SeedMode;
 
   catalogVersion = 'v1-initial';
   settings = {
@@ -268,6 +283,8 @@ export class TechBoutiqueStore {
   constructor(dbPath?: string, options: { postgresOnly?: boolean } = {}) {
     const postgresOnly = !dbPath && (options.postgresOnly ?? shouldUsePostgres());
     this.db = postgresOnly ? null : new SqlitePersistence(dbPath);
+    this.seedMode = resolveSeedMode();
+    if (this.seedMode !== 'mock') this.clearDefaultCatalogData();
     if (this.db && !dbPath) {
       const sqlite = this.db;
       setSessionSecretProvider(() => sqlite.getOrCreateSessionSecret());
@@ -418,7 +435,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       this.catalogVersion = loaded.catalogVersion;
       this.settings = loaded.settings;
       let needsSave = this.reconcileLoyaltyPoints();
-      if (this.promoCampaigns.length === 0) {
+      if (this.promoCampaigns.length === 0 && this.seedMode !== 'none') {
         this.seedPromoCampaigns();
         needsSave = true;
       }
@@ -426,25 +443,38 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         this.save();
       }
     } else if (this.db) {
-      const seedMode = (process.env.SEED_MODE ?? 'mock').toLowerCase();
-      if (seedMode === 'real' || seedMode === 'none') {
-        // Production : pas de données de démonstration. Superadmin + vraies boutiques.
-        this.seedSuperadminOnly();
-        if (seedMode === 'real') {
-          this.seedRealBoutiques();
-          this.seedRealCatalog();
-        }
-      } else {
-        this.seedStaffUsers();
-        this.seedCustomersAndOrders();
-        this.seedSubscriptions();
-        this.seedClientFrontOfficeData();
-        this.seedHybridB2BAndAfterSales();
-        this.seedPromoCampaigns();
-      }
+      this.initializeFreshState();
       this.save();
     }
     this.ensureCatalogImages();
+  }
+
+  private clearDefaultCatalogData(): void {
+    this.stores = [];
+    this.categories = [];
+    this.products = [];
+    this.variants = [];
+    this.stock = [];
+    this.offers = [];
+  }
+
+  private initializeFreshState(): void {
+    if (this.seedMode === 'mock') {
+      this.seedStaffUsers();
+      this.seedCustomersAndOrders();
+      this.seedSubscriptions();
+      this.seedClientFrontOfficeData();
+      this.seedHybridB2BAndAfterSales();
+      this.seedPromoCampaigns();
+      return;
+    }
+
+    this.clearDefaultCatalogData();
+    this.seedSuperadminOnly();
+    if (this.seedMode === 'real') {
+      this.seedRealBoutiques();
+      this.seedRealCatalog();
+    }
   }
 
   // Covers are only repaired when they are known demo placeholders. Merchant
@@ -523,6 +553,10 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
 
   private seedSuperadminOnly(): void {
     if (this.staffUsers.some((u) => u.role === 'SUPERADMIN')) return;
+    if (process.env.NODE_ENV === 'production') {
+      this.bootstrapProductionSuperadmin();
+      return;
+    }
     const email = process.env.SEED_SUPERADMIN_EMAIL ?? 'superadmin@techboutique.mg';
     this.staffUsers.push({
       id: 'usr-superadmin',
@@ -720,6 +754,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       // administration action; implicit boot-time writes can overwrite a
       // concurrent update and invalidate active sessions/messages.
     } else {
+      if (!remote && !this.db) this.initializeFreshState();
       // Initialisation explicite : ne pas masquer une erreur d'écriture.
       await persistence.saveState(this.buildPersistedState());
     }
