@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Columns2, Download, Menu, Moon, ShoppingBag, Sun, Wifi, WifiOff, X } from 'lucide-react';
 import type {
   CatalogSnapshot,
@@ -10,15 +10,12 @@ import type {
   PublicStaffUser,
   Store,
 } from '../../shared/types.ts';
-import { BackOfficeView } from './components/BackOfficeView.tsx';
-import { B2BPortalView } from './components/B2BPortalView.tsx';
 import { CartDrawer, type CartItem } from './components/CartDrawer.tsx';
 import { CategoryMegaMenu } from './components/CategoryMegaMenu.tsx';
 import { AnimatedBackground } from './components/AnimatedBackground.tsx';
 import { getStoredStaffToken, setAuthToken } from './lib/api.ts';
 import { AntiCopyGuard } from './components/AntiCopyGuard.tsx';
 import { InstallPrompt } from './components/InstallPrompt.tsx';
-import { ClientAccountView } from './components/ClientAccountView.tsx';
 import { CompareProductsView } from './components/CompareProductsView.tsx';
 import { HelpCenterView } from './components/HelpCenterView.tsx';
 import { PricingView } from './components/PricingView.tsx';
@@ -30,14 +27,20 @@ import { LocalSeoGuideView } from './components/LocalSeoGuideView.tsx';
 import { MarketplaceView } from './components/MarketplaceView.tsx';
 import { NavbarLiveSearch } from './components/NavbarLiveSearch.tsx';
 import { NavbarNotifications } from './components/NavbarNotifications.tsx';
-import { PosView } from './components/PosView.tsx';
 import { ProductDetailView } from './components/ProductDetailView.tsx';
-import { StoresDirectoryView } from './components/StoresDirectoryView.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { apiRequest } from './lib/api.ts';
 import { syncCatalogWithLocalCache } from './lib/localDb.ts';
 import { buildSearchUrl, canAccessStaffPortal, parseRoute, staffPortalPath, type AppRoute } from './lib/router.ts';
 import { applyRouteSeo } from './lib/seo.ts';
+
+// The staff and account spaces are not needed for a storefront visit. Loading
+// them on demand keeps the first visit responsive on mobile connections.
+const BackOfficeView = lazy(() => import('./components/BackOfficeView.tsx').then(({ BackOfficeView }) => ({ default: BackOfficeView })));
+const B2BPortalView = lazy(() => import('./components/B2BPortalView.tsx').then(({ B2BPortalView }) => ({ default: B2BPortalView })));
+const ClientAccountView = lazy(() => import('./components/ClientAccountView.tsx').then(({ ClientAccountView }) => ({ default: ClientAccountView })));
+const PosView = lazy(() => import('./components/PosView.tsx').then(({ PosView }) => ({ default: PosView })));
+const StoresDirectoryView = lazy(() => import('./components/StoresDirectoryView.tsx').then(({ StoresDirectoryView }) => ({ default: StoresDirectoryView })));
 
 const CART_STORAGE_KEY = 'tb_cart_v1';
 const FAV_PRODUCTS_KEY = 'tb_fav_products_v1';
@@ -758,6 +761,7 @@ export default function App() {
       )}
 
       <main className="flex-1">
+        <Suspense fallback={<div className="mx-auto max-w-6xl px-6 py-16"><div className="h-72 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" /></div>}>
         {staffLogoutNotice && (
           <div
             role="alert"
@@ -956,6 +960,7 @@ export default function App() {
             onAddToCart={(p, v, s, q) => handleAddToCart(p, v, s, q, true)}
           />
         )}
+        </Suspense>
       </main>
 
       {!isStaffConsole && (
