@@ -80,7 +80,9 @@ import { RangesSection } from './RangesSection.tsx';
 import { CatalogSettingsSection } from './CatalogSettingsSection.tsx';
 import { ImportExportSection } from './ImportExportSection.tsx';
 import { SalesChannelsSection } from './SalesChannelsSection.tsx';
+import { getStoredStaffToken } from '../lib/api.ts';
 import { BackOfficeDashboard } from './BackOfficeDashboard.tsx';
+import { ContextSwitcher } from './ContextSwitcher.tsx';
 import { MessengerView } from './MessengerView.tsx';
 import { RolesPermissionsView } from './RolesPermissionsView.tsx';
 import { BoutiquesView } from './BoutiquesView.tsx';
@@ -433,13 +435,14 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#3B66F5] hover:text-[#3B66F5] hover:shadow-[0_0_0_4px_rgba(59,101,245,0.15)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#3B66F5]' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Déconnexion"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#FEF2F2] hover:text-[#DC2626] transition-all dark:hover:bg-red-900/20 dark:hover:text-red-400"
-            >
+              </button>
+              <ContextSwitcher staffUser={staffUser} />
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Déconnexion"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-500 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
               <LogOut className="h-4 w-4" />
             </button>
             <div

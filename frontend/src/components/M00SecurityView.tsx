@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Shield, ShieldCheck, Eye, EyeOff, Clock, LogOut, RefreshCw } from 'lucide-react';
+import type { PublicStaffUser } from '../../../shared/types.ts';
 import { apiRequest } from '../lib/api.ts';
 
 interface ContextItem {
@@ -134,6 +136,8 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
     try {
       await apiRequest('/auth/mfa/disable', { method: 'POST' });
       setMfaStatus('NONE');
+      setMfaSecret(null);
+      setMfaOtpauth(null);
       setNotice('MFA désactivée.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Désactivation impossible.');
@@ -157,13 +161,13 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-12">
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0A2540] dark:text-slate-100">Sécurité &amp; contexte</h1>
+          <h1 className="font-display text-2xl font-bold text-[#0A2540] dark:text-white">Sécurité &amp; contexte</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Gérez vos contextes professionnels, vos sessions et votre authentification.
           </p>
         </div>
         {onExit && (
-          <button type="button" onClick={onExit} className="tb-active-btn rounded-xl px-4 py-2 text-xs font-semibold">
+          <button type="button" onClick={onExit} className="rounded-lg px-4 py-2 text-xs font-semibold">
             Retour
           </button>
         )}
@@ -176,8 +180,9 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
         <div className="h-40 animate-pulse rounded-2xl bg-[#E2E8F0] dark:bg-slate-800" />
       ) : (
         <div className="space-y-6">
+          {/* Contextes */}
           <section className="tb-card p-5">
-            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">Contextes autorisés</h2>
+            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Contextes autorisés</h2>
             {contexts.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Aucune affectation active. Contactez votre administrateur.</p>
             ) : (
@@ -195,13 +200,7 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
                       type="button"
                       disabled={!c.available}
                       onClick={() => selectContext(c.contextId)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                        activeContext === c.contextId
-                          ? 'bg-emerald-600 text-white'
-                          : c.available
-                            ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
-                            : 'cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-slate-700'
-                      }`}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${activeContext === c.contextId ? 'bg-emerald-600 text-white' : c.available ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]' : 'cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-slate-800 dark:text-slate-400'}`}
                     >
                       {activeContext === c.contextId ? 'Actif' : c.available ? 'Activer' : 'Indisponible'}
                     </button>
@@ -213,7 +212,7 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
 
           <section className="tb-card p-5">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">Sessions actives</h2>
+              <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Sessions actives</h2>
               {sessions.length > 1 && (
                 <button type="button" onClick={revokeOthers} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/60 dark:text-red-200">
                   Révoquer les autres
@@ -240,7 +239,7 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
           </section>
 
           <section className="tb-card p-5">
-            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">Authentification forte (MFA)</h2>
+            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Authentification forte (MFA)</h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Statut : {mfaStatus === 'VERIFIED' ? 'Activée' : mfaStatus === 'PENDING' ? 'En attente de vérification' : 'Désactivée'}
             </p>
@@ -270,7 +269,7 @@ export function M00SecurityView({ onExit }: M00SecurityViewProps) {
           </section>
 
           <section className="tb-card p-5">
-            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-slate-100">Préférences</h2>
+            <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Préférences</h2>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
                 Langue
