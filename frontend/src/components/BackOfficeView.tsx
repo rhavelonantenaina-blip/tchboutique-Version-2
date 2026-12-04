@@ -2169,6 +2169,18 @@ const OrdersSection: React.FC<{
     cancelled: [],
     refunded: [],
   };
+  const shipmentOperations = useMemo(() => {
+    const now = Date.now();
+    const shipments = orders.flatMap((order) => order.shipments ?? []);
+    const scheduled = shipments.filter((shipment) => shipment.expectedDeliveryAt);
+    const alerts = scheduled.filter((shipment) => !['delivered', 'cancelled'].includes(shipment.status) && new Date(shipment.expectedDeliveryAt!).getTime() <= now + 60 * 60_000);
+    const completed = scheduled.filter((shipment) => shipment.status === 'delivered');
+    const onTime = completed.filter((shipment) => {
+      const deliveredAt = shipment.events.find((event) => event.status === 'delivered')?.occurredAt;
+      return Boolean(deliveredAt && new Date(deliveredAt).getTime() <= new Date(shipment.expectedDeliveryAt!).getTime());
+    });
+    return { alerts, completionRate: completed.length ? Math.round((onTime.length / completed.length) * 100) : null };
+  }, [orders]);
   async function handleConfirmPayment(order: Order) {
     try {
       await apiRequest(`/orders/${order.id}/payment`, {
@@ -2283,6 +2295,13 @@ const OrdersSection: React.FC<{
           Ventilation multi-boutiques, confirmation séparée des paiements, avancement et avoirs.
         </p>
       </div>
+
+      {shipmentOperations.alerts.length > 0 && (
+        <section className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs text-orange-900">
+          <div className="flex flex-wrap items-center justify-between gap-2"><strong>{shipmentOperations.alerts.length} expédition(s) à surveiller</strong><span>Conformité livraisons : {shipmentOperations.completionRate === null ? '—' : `${shipmentOperations.completionRate}%`}</span></div>
+          <p className="mt-1">{shipmentOperations.alerts.slice(0, 3).map((shipment) => shipment.trackingNumber).join(', ')}{shipmentOperations.alerts.length > 3 ? '…' : ''}</p>
+        </section>
+      )}
 
       {returnRequests.length > 0 && (
         <section className="tb-dash-card overflow-x-auto">
