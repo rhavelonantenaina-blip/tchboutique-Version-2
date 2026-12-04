@@ -83,6 +83,7 @@
     "@google/genai@2.32.0": true
   },
   "overrides": {
-    "tar": "8.1.0"
+    "tar": "8.1.0",
+    "zod": "4.6.6"
   }
 }
