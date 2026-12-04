@@ -1467,6 +1467,12 @@ export function ProductWizard({ staffUser, stores, categories, onSave, onCancel 
           Précédent
         </button>
 
+        {completeness.issues.length > 0 && (
+          <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
+            À compléter : {completeness.issues.slice(0, 3).map((i) => i.message).join(' · ')}
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           <button
             type="button"
