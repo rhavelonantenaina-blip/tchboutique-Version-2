@@ -362,6 +362,31 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     return query ? navItems.filter((item) => item.label.toLocaleLowerCase().includes(query)) : navItems;
   }, [moduleSearch, navItems]);
 
+  const GROUP_OF: Record<string, string> = {
+    dashboard: 'Pilotage', parametres: 'Pilotage', messenger: 'Pilotage',
+    categories: 'Catalogue', attributes: 'Catalogue', units: 'Catalogue', ranges: 'Catalogue', settings: 'Catalogue', import_export: 'Catalogue', sales_channels: 'Catalogue', products: 'Catalogue', medias: 'Catalogue',
+    orders: 'Ventes', promotions: 'Ventes', pos_reports: 'Ventes', stock: 'Ventes',
+    customers: 'Clients', audit: 'Clients',
+    users: 'Équipe', personnel: 'Équipe', rbac: 'Équipe', conformite: 'Équipe', boutiques: 'Équipe', lifecycle: 'Équipe', stores: 'Équipe', subscriptions: 'Équipe', facturation: 'Équipe', maboutique: 'Équipe', abonnement: 'Équipe',
+  };
+
+  const renderNavItems = (items: typeof navItems) => {
+    const groups = new Map<string, typeof navItems>();
+    for (const it of items) { const g = GROUP_OF[it.id] ?? 'Autres'; const arr = groups.get(g) ?? []; arr.push(it); groups.set(g, arr); }
+    return Array.from(groups.entries()).map(([group, arr]) => (
+      <div key={group} className="w-full space-y-1.5">
+        <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{group}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {arr.map((item) => { const Icon = item.icon; return (
+            <button key={item.id} type="button" onClick={() => setActiveModule(item.id)} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${activeModule === item.id ? 'bg-[#0A2540] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
+              <Icon className="h-3.5 w-3.5" />{item.label}
+            </button>
+          ); })}
+        </div>
+      </div>
+    ));
+  };
+
   useEffect(() => {
     if (!staffUser) return;
     if (initialSection) {
