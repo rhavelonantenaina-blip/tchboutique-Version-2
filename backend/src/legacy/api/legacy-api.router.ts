@@ -1455,14 +1455,13 @@ export function createApiRouter() {
     // MFA imposée pour les comptes privilégiés disposant d'un facteur vérifié.
     const privileged = user.role === 'SUPERADMIN' || user.role === 'ADMIN';
     const mfaFactor = dbStore.getMfaFactor(user.id);
-    if (privileged && mfaFactor && mfaFactor.status === 'VERIFIED') {
-      const code = sanitizeText(req.body?.mfaCode, 12);
+    if (privileged && mfaFactor && (mfaFactor.status === 'VERIFIED' || mfaFactor.status === 'PENDING')) {
+      const code = sanitizeText(req.body?.mfaCode ?? '', 12);
       if (!code || !dbStore.verifyMfaFactor(user.id, code).ok) {
         res.status(401).json({ error: 'Code MFA requis.', mfaRequired: true });
         return;
       }
     }
-
     clearLoginFailures(rateKey);
     const staffSession = dbStore.createStaffSession(
       user,
