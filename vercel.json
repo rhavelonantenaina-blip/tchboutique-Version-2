@@ -4,6 +4,12 @@
   "buildCommand": "npm run build",
   "outputDirectory": "frontend/dist",
   "installCommand": "npm ci",
+  "crons": [
+    {
+      "path": "/api/v1/internal/logistics/sla-alerts",
+      "schedule": "*/15 * * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

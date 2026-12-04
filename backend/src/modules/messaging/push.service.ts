@@ -1,6 +1,6 @@
 import * as webpush from 'web-push';
 import type { PushSubscription } from '../../../../shared/types.ts';
-import { StoreRepository } from '../../infrastructure/persistence/store.repository.ts';
+import type { StoreRepository } from '../../infrastructure/persistence/store.repository.ts';
 
 const VAPID_SUBJECT = 'mailto:push@techboutique.mg';
 
@@ -38,7 +38,7 @@ export interface PushResult {
  * Les souscriptions expirées (410 Gone / 404) sont nettoyées automatiquement.
  */
 export async function sendPushToUser(
-  storeRepository: StoreRepository,
+  storeRepository: Pick<StoreRepository, 'getPushSubscriptionsForUser' | 'removePushSubscriptionByEndpoint'>,
   staffUserId: string,
   payload: { title: string; body: string; url?: string; icon?: string },
 ): Promise<PushResult[]> {

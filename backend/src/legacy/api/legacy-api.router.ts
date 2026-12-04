@@ -66,6 +66,7 @@ import {
   type ClientAuthenticatedRequest,
 } from '../security/security.ts';
 import { IdempotencyStore } from '../../modules/legacy/idempotency-store.ts';
+import { sendPushToUser } from '../../modules/messaging/push.service.ts';
 
 // ============================================================================
 // Idempotence helper (TECH-PRODUCT — Idempotency-Key)
@@ -4219,6 +4220,37 @@ export function createApiRouter() {
 
   router.get('/logistics/alerts', staffAuthGuard, requirePermissions('orders.view'), (req: AuthenticatedRequest, res) => {
     res.json({ alerts: dbStore.listShipmentSlaAlerts(req.staffUser!) });
+  });
+
+  router.get('/internal/logistics/sla-alerts', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    const authorization = String(req.headers.authorization ?? '');
+    if (!secret || authorization !== `Bearer ${secret}`) { res.status(401).json({ error: 'Non autorisé.' }); return; }
+    const superadmin = dbStore.staffUsers.find((user) => user.role === 'SUPERADMIN' && user.active);
+    if (!superadmin) { res.status(503).json({ error: 'Superadmin indisponible.' }); return; }
+    const alerts = dbStore.listShipmentSlaAlerts(dbStore.getPublicUserById(superadmin.id)!);
+    const notified = new Set<string>();
+    for (const alert of alerts) {
+      const recentlyNotified = dbStore.auditLogs.some((log) =>
+        log.entityType === 'shipment' && log.entityId === alert.shipmentId && log.action === `shipment.sla.${alert.state}` &&
+        Date.now() - new Date(log.createdAt).getTime() < 60 * 60_000,
+      );
+      if (recentlyNotified) continue;
+      const recipients = dbStore.staffUsers.filter((user) => user.active && (user.role === 'SUPERADMIN' || user.storeIds.includes(alert.storeId)));
+      for (const recipient of recipients) {
+        const key = `${recipient.id}:${alert.shipmentId}`;
+        if (notified.has(key)) continue;
+        notified.add(key);
+        await sendPushToUser(dbStore, recipient.id, {
+          title: alert.state === 'breached' ? 'SLA expédition dépassé' : 'SLA expédition à risque',
+          body: `${alert.trackingNumber} · échéance ${new Date(alert.expectedDeliveryAt).toLocaleString('fr-FR')}`,
+          url: '/admin?module=orders', icon: '/icon.svg',
+        });
+      }
+      dbStore.addAudit({ entityType: 'shipment', entityId: alert.shipmentId, action: `shipment.sla.${alert.state}`, actorId: superadmin.id, actorName: superadmin.name, storeId: alert.storeId, summary: `Alerte SLA envoyée pour ${alert.trackingNumber}` });
+    }
+    if (alerts.length > 0) dbStore.save();
+    res.json({ alerts: alerts.length, notifications: notified.size });
   });
 
   router.patch('/orders/:id/status', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
