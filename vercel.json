@@ -7,7 +7,7 @@
   "crons": [
     {
       "path": "/api/v1/internal/logistics/sla-alerts",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 3 * * *"
     }
   ],
   "rewrites": [
