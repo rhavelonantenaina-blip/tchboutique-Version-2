@@ -2209,8 +2209,15 @@ const OrdersSection: React.FC<{
   };
 
   async function handleShipmentStatusChange(shipmentId: string, nextStatus: ShipmentStatus) {
+    const proofReference = nextStatus === 'delivered'
+      ? window.prompt('Référence de preuve de livraison (signature, photo privée ou OTP) :')
+      : null;
+    if (nextStatus === 'delivered' && !proofReference?.trim()) return;
     try {
-      await apiRequest(`/shipments/${shipmentId}/status`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+      await apiRequest(`/shipments/${shipmentId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus, ...(proofReference ? { proof: { type: 'signature', reference: proofReference } } : {}) }),
+      });
       await onReload();
       onNotify({ type: 'ok', text: `Expédition mise à jour (${nextStatus}).` });
     } catch (err) {
@@ -2258,6 +2265,16 @@ const OrdersSection: React.FC<{
     }
   }
 
+  async function handleReturnReceived(request: ReturnRequest) {
+    try {
+      await apiRequest(`/orders/returns/${request.id}/received`, { method: 'POST' });
+      await onReload();
+      onNotify({ type: 'ok', text: `Colis de retour ${request.orderNumber} réceptionné.` });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Réception du retour impossible.' });
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -2274,7 +2291,7 @@ const OrdersSection: React.FC<{
             <span className="rounded-full bg-orange-100 px-2 py-1 text-xs font-bold text-orange-700">{returnRequests.filter((request) => request.status === 'requested').length} à traiter</span>
           </div>
           <table className="w-full text-left text-xs"><thead className="border-b border-[#E9D7FF] text-[#4C1D95]"><tr><th className="px-4 py-3">Commande</th><th className="px-4 py-3">Motif</th><th className="px-4 py-3">Statut</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
-            <tbody className="divide-y divide-[#E2E8F0]">{returnRequests.map((request) => <tr key={request.id}><td className="px-4 py-3 font-mono font-bold text-[#4C1D95]">{request.orderNumber}</td><td className="px-4 py-3">{request.reason}</td><td className="px-4 py-3">{request.status}</td><td className="px-4 py-3 text-right">{canManage && request.status === 'requested' && <><button type="button" onClick={() => void handleReturnDecision(request, 'approved')} className="mr-3 text-emerald-700 hover:underline">Approuver</button><button type="button" onClick={() => void handleReturnDecision(request, 'rejected')} className="text-red-700 hover:underline">Refuser</button></>}{canManage && request.status === 'approved' && <button type="button" onClick={() => void handleReturnRefund(request)} className="text-[#4C1D95] hover:underline">Rembourser</button>}</td></tr>)}</tbody>
+            <tbody className="divide-y divide-[#E2E8F0]">{returnRequests.map((request) => <tr key={request.id}><td className="px-4 py-3 font-mono font-bold text-[#4C1D95]">{request.orderNumber}</td><td className="px-4 py-3">{request.reason}</td><td className="px-4 py-3">{request.status}{request.shipmentId && !request.returnReceivedAt ? ' · colis attendu' : request.returnReceivedAt ? ' · colis reçu' : ''}</td><td className="px-4 py-3 text-right">{canManage && request.status === 'requested' && <><button type="button" onClick={() => void handleReturnDecision(request, 'approved')} className="mr-3 text-emerald-700 hover:underline">Approuver</button><button type="button" onClick={() => void handleReturnDecision(request, 'rejected')} className="text-red-700 hover:underline">Refuser</button></>}{canManage && request.status === 'approved' && request.shipmentId && !request.returnReceivedAt && <button type="button" onClick={() => void handleReturnReceived(request)} className="mr-3 text-orange-700 hover:underline">Réceptionner</button>}{canManage && request.status === 'approved' && (!request.shipmentId || request.returnReceivedAt) && <button type="button" onClick={() => void handleReturnRefund(request)} className="text-[#4C1D95] hover:underline">Rembourser</button>}</td></tr>)}</tbody>
           </table>
         </section>
       )}

@@ -1109,6 +1109,14 @@ export interface ShipmentEvent {
   locationLabel?: string;
 }
 
+export interface DeliveryProof {
+  type: 'otp' | 'signature' | 'photo';
+  /** Référence d'un actif privé ou identifiant de validation, jamais une image encodée. */
+  reference: string;
+  capturedAt: string;
+  capturedById: string;
+}
+
 export interface Shipment {
   id: string;
   trackingNumber: string;
@@ -1117,6 +1125,8 @@ export interface Shipment {
   storeName: string;
   zoneId?: string;
   carrierName?: string;
+  carrierKey?: string;
+  externalReference?: string;
   courierName?: string;
   status: ShipmentStatus;
   expectedDeliveryAt?: string;
@@ -1124,6 +1134,7 @@ export interface Shipment {
   updatedAt: string;
   /** Journal append-only des étapes de transport. */
   events: ShipmentEvent[];
+  deliveryProof?: DeliveryProof;
 }
 
 export interface Order {
@@ -1768,6 +1779,9 @@ export interface ReturnRequest {
   decidedAt?: string;
   decidedById?: string;
   decisionReason?: string;
+  shipmentId?: string;
+  returnReceivedAt?: string;
+  returnReceivedById?: string;
 }
 
 export interface QuoteRequest {

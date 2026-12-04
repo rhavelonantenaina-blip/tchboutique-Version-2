@@ -1088,6 +1088,11 @@ export function createApiRouter() {
       res.status(400).json({ error: 'Veuillez préciser le motif du retour (5 caractères min).' });
       return;
     }
+    const shipmentId = req.body?.shipmentId ? sanitizeText(req.body.shipmentId, 100) : undefined;
+    if (shipmentId && !order.shipments?.some((shipment) => shipment.id === shipmentId && shipment.status === 'delivered')) {
+      res.status(400).json({ error: 'Expédition livrée invalide pour ce retour.' });
+      return;
+    }
     const reqObj = {
       id: `ret-${crypto.randomUUID().slice(0, 8)}`,
       clientId: account.id,
@@ -1096,6 +1101,7 @@ export function createApiRouter() {
       itemSummary: sanitizeText(req.body?.itemSummary || order.items.map((i) => i.productName).join(', '), 300),
       reason,
       status: 'requested' as const,
+      shipmentId,
       createdAt: new Date().toISOString(),
     };
     dbStore.returnRequests.unshift(reqObj);
@@ -4169,11 +4175,17 @@ export function createApiRouter() {
     const allowed = ['handed_to_carrier', 'in_transit', 'delivered', 'delivery_failed', 'cancelled'];
     const status = String(req.body?.status ?? '');
     if (!allowed.includes(status)) { res.status(400).json({ error: 'Statut de transport invalide.' }); return; }
+    const proof = req.body?.proof && typeof req.body.proof === 'object' && ['otp', 'signature', 'photo'].includes(req.body.proof.type)
+      ? { type: req.body.proof.type as 'otp' | 'signature' | 'photo', reference: sanitizeText(req.body.proof.reference ?? '', 240) }
+      : undefined;
     const result = dbStore.updateShipmentStatus(req.staffUser!, String(req.params.id), status as import('../../../../shared/types.ts').ShipmentStatus, {
       carrierName: sanitizeText(req.body?.carrierName ?? '', 120),
+      carrierKey: sanitizeText(req.body?.carrierKey ?? '', 40),
+      externalReference: sanitizeText(req.body?.externalReference ?? '', 120),
       courierName: sanitizeText(req.body?.courierName ?? '', 120),
       note: sanitizeText(req.body?.note ?? '', 500),
       locationLabel: sanitizeText(req.body?.locationLabel ?? '', 160),
+      proof,
     });
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
     res.json(result);
@@ -4197,6 +4209,16 @@ export function createApiRouter() {
     const result = dbStore.refundReturnRequest(req.staffUser!, String(req.params.id), reason);
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
     res.json(result);
+  });
+
+  router.post('/orders/returns/:id/received', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
+    const result = dbStore.markReturnShipmentReceived(req.staffUser!, String(req.params.id));
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json(result);
+  });
+
+  router.get('/logistics/alerts', staffAuthGuard, requirePermissions('orders.view'), (req: AuthenticatedRequest, res) => {
+    res.json({ alerts: dbStore.listShipmentSlaAlerts(req.staffUser!) });
   });
 
   router.patch('/orders/:id/status', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {

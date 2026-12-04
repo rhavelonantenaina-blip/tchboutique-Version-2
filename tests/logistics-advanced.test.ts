@@ -34,3 +34,17 @@ test('normalizes carrier updates without coupling the workflow to a provider', (
   assert.equal(normalizeCarrierStatus('manual', 'delivered'), 'delivered');
   assert.equal(normalizeCarrierStatus('manual', 'unexpected'), null);
 });
+
+test('requires receipt of a shipment-linked return before refunding it', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const { actor, order, shipment } = readyShipment(store);
+  order.paymentStatus = 'paid';
+  store.returnRequests.push({
+    id: 'ret-shipment-linked', orderId: order.id, orderNumber: order.orderNumber,
+    itemSummary: 'Produit test', reason: 'Retour à contrôler', status: 'requested', shipmentId: shipment.id, createdAt: new Date().toISOString(),
+  });
+  assert.equal(store.decideReturnRequest(actor, 'ret-shipment-linked', 'approved', 'Retour accepté').ok, true);
+  assert.equal(store.refundReturnRequest(actor, 'ret-shipment-linked', 'Colis non reçu').ok, false);
+  assert.equal(store.markReturnShipmentReceived(actor, 'ret-shipment-linked').ok, true);
+  assert.equal(store.refundReturnRequest(actor, 'ret-shipment-linked', 'Colis reçu').ok, true);
+});

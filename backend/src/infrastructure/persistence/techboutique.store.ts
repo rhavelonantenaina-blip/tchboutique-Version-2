@@ -4594,7 +4594,7 @@ this.posSessions = loaded.posSessions;
     actor: PublicStaffUser,
     shipmentId: string,
     nextStatus: ShipmentStatus,
-    details: { carrierName?: string; courierName?: string; note?: string; locationLabel?: string } = {},
+    details: { carrierName?: string; courierName?: string; note?: string; locationLabel?: string; carrierKey?: string; externalReference?: string; proof?: { type: 'otp' | 'signature' | 'photo'; reference: string } } = {},
   ): { ok: true; shipment: Shipment } | { ok: false; error: string } {
     const order = this.orders.find((candidate) => candidate.shipments?.some((shipment) => shipment.id === shipmentId));
     const shipment = order?.shipments?.find((candidate) => candidate.id === shipmentId);
@@ -4609,11 +4609,19 @@ this.posSessions = loaded.posSessions;
       cancelled: [],
     };
     if (!transitions[shipment.status].includes(nextStatus)) return { ok: false, error: `Transition transport non autorisée : ${shipment.status} → ${nextStatus}.` };
+    if (nextStatus === 'delivered' && (!details.proof || !details.proof.reference.trim())) {
+      return { ok: false, error: 'Une preuve de livraison est requise.' };
+    }
     const now = new Date().toISOString();
     shipment.status = nextStatus;
     shipment.updatedAt = now;
     if (details.carrierName?.trim()) shipment.carrierName = details.carrierName.trim().slice(0, 120);
+    if (details.carrierKey?.trim()) shipment.carrierKey = details.carrierKey.trim().slice(0, 40);
+    if (details.externalReference?.trim()) shipment.externalReference = details.externalReference.trim().slice(0, 120);
     if (details.courierName?.trim()) shipment.courierName = details.courierName.trim().slice(0, 120);
+    if (nextStatus === 'delivered' && details.proof) {
+      shipment.deliveryProof = { type: details.proof.type, reference: details.proof.reference.trim().slice(0, 240), capturedAt: now, capturedById: actor.id };
+    }
     shipment.events.push({ id: `shipment-event-${crypto.randomUUID().slice(0, 8)}`, status: nextStatus, occurredAt: now, actorId: actor.id, actorName: actor.name, note: details.note?.trim().slice(0, 500) || undefined, locationLabel: details.locationLabel?.trim().slice(0, 160) || undefined });
     this.addAudit({ entityType: 'shipment', entityId: shipment.id, action: `shipment.${nextStatus}`, actorId: actor.id, actorName: actor.name, storeId: shipment.storeId, summary: `Expédition ${shipment.trackingNumber} : ${nextStatus}` });
     this.save();
@@ -4626,6 +4634,20 @@ this.posSessions = loaded.posSessions;
       .flatMap((order) => order.shipments ?? [])
       .filter((shipment) => actor.role === 'SUPERADMIN' || canAccessStore(actor, shipment.storeId))
       .map((shipment) => clone(shipment));
+  }
+
+  listShipmentSlaAlerts(
+    actor: PublicStaffUser,
+    now = new Date(),
+  ): Array<{ shipmentId: string; orderId: string; trackingNumber: string; storeId: string; state: 'at_risk' | 'breached'; expectedDeliveryAt: string }> {
+    return this.listShipments(actor)
+      .filter((shipment) => shipment.expectedDeliveryAt && !['delivered', 'cancelled'].includes(shipment.status))
+      .map((shipment) => {
+        const remainingMs = new Date(shipment.expectedDeliveryAt!).getTime() - now.getTime();
+        return { shipment, state: remainingMs < 0 ? 'breached' as const : 'at_risk' as const };
+      })
+      .filter(({ state, shipment }) => state === 'breached' || new Date(shipment.expectedDeliveryAt!).getTime() - now.getTime() <= 60 * 60_000)
+      .map(({ shipment, state }) => ({ shipmentId: shipment.id, orderId: shipment.orderId, trackingNumber: shipment.trackingNumber, storeId: shipment.storeId, state, expectedDeliveryAt: shipment.expectedDeliveryAt! }));
   }
 
   private createShipmentsForReadyOrder(order: Order, actor: PublicStaffUser, createdAt: string): void {
@@ -6975,6 +6997,7 @@ this.posSessions = loaded.posSessions;
     const request = this.returnRequests.find((candidate) => candidate.id === requestId);
     if (!request) return { ok: false, error: 'Demande de retour introuvable.' };
     if (request.status !== 'approved') return { ok: false, error: 'Le retour doit être approuvé avant remboursement.' };
+    if (request.shipmentId && !request.returnReceivedAt) return { ok: false, error: 'Le colis retourné doit être réceptionné avant remboursement.' };
     const result = this.refundOrder(actor, request.orderId, reason);
     if (!result.ok) return result;
     request.status = 'refunded';
@@ -6983,6 +7006,20 @@ this.posSessions = loaded.posSessions;
     request.decisionReason = reason.slice(0, 500);
     this.save();
     return result;
+  }
+
+  markReturnShipmentReceived(actor: PublicStaffUser, requestId: string): { ok: true; returnRequest: ReturnRequest } | { ok: false; error: string } {
+    const request = this.returnRequests.find((candidate) => candidate.id === requestId);
+    const order = request && this.orders.find((candidate) => candidate.id === request.orderId);
+    if (!request || !order) return { ok: false, error: 'Demande de retour introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !order.storeAllocations.some((allocation) => canAccessStore(actor, allocation.storeId))) return { ok: false, error: 'Boutique non autorisée pour ce retour.' };
+    if (!request.shipmentId) return { ok: false, error: 'Ce retour n’est lié à aucune expédition.' };
+    if (request.returnReceivedAt) return { ok: false, error: 'Le colis retourné est déjà réceptionné.' };
+    request.returnReceivedAt = new Date().toISOString();
+    request.returnReceivedById = actor.id;
+    this.addAudit({ entityType: 'shipment', entityId: request.shipmentId, action: 'return.received', actorId: actor.id, actorName: actor.name, storeId: order.storeAllocations[0]?.storeId ?? null, summary: `Retour ${request.orderNumber} réceptionné` });
+    this.save();
+    return { ok: true, returnRequest: clone(request) };
   }
 
   private findClientAccountForOrder(order: Order): ClientAccount | undefined {
