@@ -465,7 +465,7 @@ export default function App() {
       <a
         href="/downloads/techboutique.apk"
         download="techboutique.apk"
-        className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-[#0A2540] px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg hover:bg-[#2563EB] transition-colors"
+        className="fixed bottom-4 right-4 z-40 tb-fixed-apk inline-flex items-center gap-1.5 rounded-full bg-[#0A2540] px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg hover:bg-[#2563EB] transition-colors"
       >
         <Download className="h-3.5 w-3.5" />
         Télécharger l'APK

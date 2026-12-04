@@ -149,6 +149,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [moduleSearch, setModuleSearch] = useState('');
+  const [showAllModules, setShowAllModules] = useState(false);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -302,7 +303,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'facturation', label: 'Facturation', icon: Receipt });
     }
     if (staffUser.role === 'SUPERADMIN') {
-      items.push({ id: 'facturation', label: 'Facturation (SaaS)', icon: Receipt });
+      items.push({ id: 'facturation', label: 'Facturation SaaS', icon: Receipt });
     }
 
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
@@ -331,17 +332,17 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'pos_reports', label: 'Caisse & Rapports', icon: CreditCard });
     }
     if (hasPermission(staffUser, 'media.manage')) {
-      items.push({ id: 'medias', label: 'Médias (vidéo/PDF)', icon: UploadCloud });
+      items.push({ id: 'medias', label: 'Médias', icon: UploadCloud });
     }
     if (staffUser.role === 'ADMIN' && hasPermission(staffUser, 'users.manage')) {
       items.push({ id: 'users', label: 'Utilisateurs & Rôles', icon: Shield });
-      items.push({ id: 'personnel', label: 'Personnel (M05)', icon: Users });
+      items.push({ id: 'personnel', label: 'Personnel', icon: Users });
       items.push({ id: 'rbac', label: 'Rôles & Permissions', icon: Shield });
     }
     // Strictly hidden for store ADMIN / MANAGER / CASHIER — visible ONLY to SUPERADMIN
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'stores.manage')) {
-      items.push({ id: 'boutiques', label: 'Boutiques (M01)', icon: StoreIcon, isSuperadmin: true });
-      items.push({ id: 'lifecycle', label: 'Cycle de vie (M04)', icon: Activity, isSuperadmin: true });
+      items.push({ id: 'boutiques', label: 'Boutiques', icon: StoreIcon, isSuperadmin: true });
+      items.push({ id: 'lifecycle', label: 'Cycle de vie', icon: Activity, isSuperadmin: true });
       items.push({ id: 'stores', label: 'Boutiques (Superadmin)', icon: StoreIcon, isSuperadmin: true });
     }
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'subscriptions.manage')) {
@@ -351,7 +352,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'audit', label: 'Audit & Système', icon: Archive });
     }
     if (hasPermission(staffUser, 'exploitant.read')) {
-      items.push({ id: 'conformite', label: 'Conformité (M02)', icon: Shield });
+      items.push({ id: 'conformite', label: 'Conformité', icon: Shield });
     }
     return items;
   }, [staffUser]);
@@ -458,7 +459,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         {mobileMenuOpen && (
           <div className="md:hidden border-b border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] px-4 py-2">
             <div className="grid grid-cols-2 gap-2">
-              {visibleNavItems.map((item) => {
+              {(showAllModules ? visibleNavItems : visibleNavItems.slice(0, 10)).map((item) => {
                 const Icon = item.icon;
                 const active = activeModule === item.id;
                 return (
@@ -482,12 +483,17 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                   </button>
                 );
               })}
+              {visibleNavItems.length > 10 && (
+                <button type="button" onClick={() => setShowAllModules((v) => !v)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300">
+                  {showAllModules ? 'Voir moins' : `Voir plus (${visibleNavItems.length - 10})`}
+                </button>
+              )}
             </div>
           </div>
         )}
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4">
+        <main className="flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 pb-24">
           <div className="mx-0 max-w-[1700px] w-full">
             {/* Greeting & Secondary Action Toolbar */}
             <div className="space-y-4">
@@ -560,7 +566,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                  {visibleNavItems.map((item) => {
+                  {(showAllModules ? visibleNavItems : visibleNavItems.slice(0, 10)).map((item) => {
                     const Icon = item.icon;
                     const active = activeModule === item.id;
                     return (
