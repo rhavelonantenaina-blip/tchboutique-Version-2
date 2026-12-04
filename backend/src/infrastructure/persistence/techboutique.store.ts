@@ -2013,7 +2013,7 @@ this.posSessions = loaded.posSessions;
   }
 
   getPublicSnapshot(): CatalogSnapshot {
-    const activeStores = this.stores.filter((s) => s.status === 'active');
+    const activeStores = this.listPublicStores();
     const activeStoreIds = new Set(activeStores.map((s) => s.id));
     const activeCategories = this.categories.filter((c) => c.status === 'active');
     const activeCatIds = new Set(activeCategories.map((c) => c.id));
@@ -5436,6 +5436,12 @@ this.posSessions = loaded.posSessions;
     this.paymentDestinations = this.paymentDestinations.filter((d) => !(d.storeId === storeId && d.method === method));
     this.save();
     return { ok: true };
+  }
+
+  listPublicStores(): Store[] {
+    return this.stores
+      .filter((s) => s.published !== false && s.status === 'active' && (s.lifecycle ?? 'ACTIVE') === 'ACTIVE')
+      .map((s) => clone(s));
   }
 
   listBoutiques(filter?: { search?: string; lifecycle?: string; organizationId?: string }): Store[] {
