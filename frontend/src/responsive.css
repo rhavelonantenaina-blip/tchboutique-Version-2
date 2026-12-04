@@ -1,0 +1,16 @@
+/* Responsive global — complète Tailwind sur tous les écrans */
+@media (max-width: 1024px) {
+  .tb-dash-shell { border-radius: 20px; }
+  .tb-card { border-radius: 16px; }
+}
+@media (max-width: 768px) {
+  .tb-topbar { padding-left: 12px; padding-right: 12px; }
+  .tb-dash-shell { border-radius: 16px; margin: 8px; }
+  table { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+  .tb-card { padding: 14px; }
+}
+@media (max-width: 480px) {
+  .tb-fixed-apk { left: auto; right: 12px; bottom: 12px; font-size: 10px; padding: 8px 10px; }
+  h1, h2 { overflow-wrap: anywhere; }
+}
+img, video, iframe { max-width: 100%; height: auto; }
