@@ -477,6 +477,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
     if (this.seedMode === 'real') {
       this.seedRealBoutiques();
       this.seedRealCatalog();
+      this.seedRealAdmins();
     }
   }
 
@@ -550,6 +551,24 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         phone: r.phone,
         lifecycle: 'ACTIVE',
         createdAt: now,
+      });
+    }
+  }
+
+  private seedRealAdmins(): void {
+    const pwd = process.env.SEED_SUPERADMIN_PASSWORD ?? 'NouveauMotDePasse2026!';
+    for (const s of this.stores) {
+      if (this.staffUsers.some((u) => u.role === 'ADMIN' && u.storeIds.includes(s.id))) continue;
+      const uid = `usr-${crypto.randomUUID().slice(0, 8)}`;
+      this.staffUsers.push({
+        id: uid,
+        name: `Admin ${s.name}`,
+        email: `admin.${s.slug}@techboutique.mg`,
+        role: 'ADMIN',
+        storeIds: [s.id],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword(pwd),
       });
     }
   }
@@ -640,6 +659,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         attributes: {},
         status: 'active',
         stockStatus: 'in_stock',
+        sku: `TB-${storeSlug.slice(0, 4).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
         createdAt: now,
         updatedAt: now,
       } as unknown as Product);

@@ -396,7 +396,7 @@ export class PostgresPersistence {
           for (const val of row) flat.push(val);
         }
         await client.query(
-          `INSERT INTO ${table} (${cols.join(', ')}) VALUES ${placeholders}`,
+          `INSERT INTO ${table} (${cols.join(', ')}) VALUES ${placeholders} ON CONFLICT DO NOTHING`,
           flat,
         );
       };
