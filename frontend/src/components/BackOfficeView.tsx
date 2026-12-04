@@ -51,6 +51,7 @@ import type {
   Order,
   OrderStatus,
   ReturnRequest,
+  ShipmentStatus,
   PosSession,
   Product,
   ProductVariant,
@@ -2198,6 +2199,25 @@ const OrdersSection: React.FC<{
     }
   }
 
+  const nextShipmentStatuses: Record<ShipmentStatus, ShipmentStatus[]> = {
+    ready_for_dispatch: ['handed_to_carrier', 'cancelled'],
+    handed_to_carrier: ['in_transit', 'cancelled'],
+    in_transit: ['delivered', 'delivery_failed'],
+    delivery_failed: ['handed_to_carrier', 'cancelled'],
+    delivered: [],
+    cancelled: [],
+  };
+
+  async function handleShipmentStatusChange(shipmentId: string, nextStatus: ShipmentStatus) {
+    try {
+      await apiRequest(`/shipments/${shipmentId}/status`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+      await onReload();
+      onNotify({ type: 'ok', text: `Expédition mise à jour (${nextStatus}).` });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Mise à jour de l’expédition impossible.' });
+    }
+  }
+
   async function handleRefund(order: Order) {
     try {
       await apiRequest(`/orders/${order.id}/refund`, {
@@ -2274,6 +2294,7 @@ const OrdersSection: React.FC<{
                 <th className="px-4 py-3 font-bold text-right">Total</th>
                 <th className="px-4 py-3 font-bold">Statut</th>
                 <th className="px-4 py-3 font-bold">Paiement</th>
+                <th className="px-4 py-3 font-bold">Expédition</th>
                 <th className="px-4 py-3 font-bold">SLA</th>
                 <th className="px-4 py-3 font-bold text-right">Actions</th>
               </tr>
@@ -2305,23 +2326,6 @@ const OrdersSection: React.FC<{
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {(() => {
-                      const sla = getOrderSla(o, stores);
-                      if (sla.state === 'not_applicable') return <span className="text-slate-400">—</span>;
-                      const tone = sla.state === 'breached'
-                        ? 'bg-red-50 text-[#DC2626]'
-                        : sla.state === 'at_risk'
-                          ? 'bg-orange-50 text-[#F97316]'
-                          : 'bg-emerald-50 text-[#16A34A]';
-                      const label = sla.state === 'breached'
-                        ? 'Dépassé'
-                        : sla.state === 'at_risk'
-                          ? 'À risque'
-                          : `Dans les temps · ${Math.max(0, sla.remainingMinutes ?? 0)} min`;
-                      return <span title={`${sla.stage} · objectif ${sla.targetMinutes} min`} className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
-                    })()}
-                  </td>
-                  <td className="px-4 py-3">
                     <span
                       className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${
                         o.paymentStatus === 'paid'
@@ -2333,6 +2337,28 @@ const OrdersSection: React.FC<{
                     >
                       {o.paymentStatus}
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    {o.shipments?.length ? <div className="space-y-1.5">{o.shipments.map((shipment) => (
+                      <div key={shipment.id} className="flex items-center gap-1.5 whitespace-nowrap">
+                        {canManage && nextShipmentStatuses[shipment.status].length > 0 ? (
+                          <select value={shipment.status} aria-label={`Statut expédition ${shipment.trackingNumber}`} onChange={(event) => void handleShipmentStatusChange(shipment.id, event.target.value as ShipmentStatus)} className="max-w-36 rounded-lg border border-[#E9D7FF] bg-white px-1.5 py-1 text-[10px] font-semibold text-[#4C1D95]">
+                            <option value={shipment.status} disabled>{shipment.status}</option>
+                            {nextShipmentStatuses[shipment.status].map((status) => <option key={status} value={status}>{status}</option>)}
+                          </select>
+                        ) : <span className="rounded-[12px] bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{shipment.status}</span>}
+                        <span className="font-mono text-[10px] text-slate-400">{shipment.trackingNumber}</span>
+                      </div>
+                    ))}</div> : <span className="text-slate-400">—</span>}
+                  </td>
+                  <td className="px-4 py-3">
+                    {(() => {
+                      const sla = getOrderSla(o, stores);
+                      if (sla.state === 'not_applicable') return <span className="text-slate-400">—</span>;
+                      const tone = sla.state === 'breached' ? 'bg-red-50 text-[#DC2626]' : sla.state === 'at_risk' ? 'bg-orange-50 text-[#F97316]' : 'bg-emerald-50 text-[#16A34A]';
+                      const label = sla.state === 'breached' ? 'Dépassé' : sla.state === 'at_risk' ? 'À risque' : `Dans les temps · ${Math.max(0, sla.remainingMinutes ?? 0)} min`;
+                      return <span title={`${sla.stage} · objectif ${sla.targetMinutes} min`} className={`rounded-[12px] px-2.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
+                    })()}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {canManage && (

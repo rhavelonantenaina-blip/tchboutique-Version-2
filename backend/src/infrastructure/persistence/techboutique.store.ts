@@ -4566,18 +4566,23 @@ this.posSessions = loaded.posSessions;
     if (actor.role !== 'SUPERADMIN' && !canAccessStore(actor, storeId)) return { ok: false, error: 'Boutique non autorisée.' };
     if (!Array.isArray(zones) || zones.length === 0 || zones.length > 50) return { ok: false, error: 'Entre 1 et 50 zones sont requises.' };
     const ids = new Set<string>();
-    const normalized = zones.map((zone) => {
-      const id = String(zone.id ?? '').trim().slice(0, 80);
-      const name = String(zone.name ?? '').trim().slice(0, 120);
-      const city = String(zone.city ?? '').trim().slice(0, 100) || undefined;
-      const region = String(zone.region ?? '').trim().slice(0, 100) || undefined;
-      const serviceMinutes = Math.round(Number(zone.serviceMinutes));
-      if (!id || !name || ids.has(id) || !Number.isFinite(serviceMinutes) || serviceMinutes < 1 || serviceMinutes > 7 * 24 * 60) {
-        throw new Error('Zone de livraison invalide.');
-      }
-      ids.add(id);
-      return { id, name, city, region, serviceMinutes, active: zone.active !== false, fallback: Boolean(zone.fallback) };
-    });
+    let normalized: DeliveryZone[];
+    try {
+      normalized = zones.map((zone) => {
+        const id = String(zone.id ?? '').trim().slice(0, 80);
+        const name = String(zone.name ?? '').trim().slice(0, 120);
+        const city = String(zone.city ?? '').trim().slice(0, 100) || undefined;
+        const region = String(zone.region ?? '').trim().slice(0, 100) || undefined;
+        const serviceMinutes = Math.round(Number(zone.serviceMinutes));
+        if (!id || !name || ids.has(id) || !Number.isFinite(serviceMinutes) || serviceMinutes < 1 || serviceMinutes > 7 * 24 * 60) {
+          throw new Error('invalid-zone');
+        }
+        ids.add(id);
+        return { id, name, city, region, serviceMinutes, active: zone.active !== false, fallback: Boolean(zone.fallback) };
+      });
+    } catch {
+      return { ok: false, error: 'Zone de livraison invalide.' };
+    }
     if (normalized.filter((zone) => zone.fallback).length > 1) return { ok: false, error: 'Une seule zone de repli est autorisée.' };
     store.deliveryZones = normalized;
     this.addAudit({ entityType: 'store', entityId: storeId, action: 'delivery_zones.updated', actorId: actor.id, actorName: actor.name, storeId, summary: `${normalized.length} zone(s) de livraison configurée(s)` });
@@ -4613,6 +4618,14 @@ this.posSessions = loaded.posSessions;
     this.addAudit({ entityType: 'shipment', entityId: shipment.id, action: `shipment.${nextStatus}`, actorId: actor.id, actorName: actor.name, storeId: shipment.storeId, summary: `Expédition ${shipment.trackingNumber} : ${nextStatus}` });
     this.save();
     return { ok: true, shipment: clone(shipment) };
+  }
+
+  listShipments(actor: PublicStaffUser, orderId?: string): Shipment[] {
+    return this.orders
+      .filter((order) => !orderId || order.id === orderId)
+      .flatMap((order) => order.shipments ?? [])
+      .filter((shipment) => actor.role === 'SUPERADMIN' || canAccessStore(actor, shipment.storeId))
+      .map((shipment) => clone(shipment));
   }
 
   private createShipmentsForReadyOrder(order: Order, actor: PublicStaffUser, createdAt: string): void {

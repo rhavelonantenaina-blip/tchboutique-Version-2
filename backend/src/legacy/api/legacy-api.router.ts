@@ -23,6 +23,7 @@ import type {
   Category,
   ChannelType,
   Customer,
+  DeliveryZone,
   Exploitant,
   Order,
   OrderFrequency,
@@ -4154,7 +4155,28 @@ export function createApiRouter() {
         ? true
         : o.storeAllocations.some((alloc) => canAccessStore(actor, alloc.storeId)),
     );
-    res.json({ orders, payments: dbStore.payments, returnRequests: dbStore.listReturnRequests(actor) });
+    res.json({ orders, payments: dbStore.payments, returnRequests: dbStore.listReturnRequests(actor), shipments: dbStore.listShipments(actor) });
+  });
+
+  router.get('/orders/:id/shipments', staffAuthGuard, requirePermissions('orders.view'), (req: AuthenticatedRequest, res) => {
+    const shipments = dbStore.listShipments(req.staffUser!, String(req.params.id));
+    const orderExists = dbStore.orders.some((order) => order.id === req.params.id);
+    if (!orderExists) { res.status(404).json({ error: 'Commande introuvable.' }); return; }
+    res.json({ shipments });
+  });
+
+  router.patch('/shipments/:id/status', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
+    const allowed = ['handed_to_carrier', 'in_transit', 'delivered', 'delivery_failed', 'cancelled'];
+    const status = String(req.body?.status ?? '');
+    if (!allowed.includes(status)) { res.status(400).json({ error: 'Statut de transport invalide.' }); return; }
+    const result = dbStore.updateShipmentStatus(req.staffUser!, String(req.params.id), status as import('../../../../shared/types.ts').ShipmentStatus, {
+      carrierName: sanitizeText(req.body?.carrierName ?? '', 120),
+      courierName: sanitizeText(req.body?.courierName ?? '', 120),
+      note: sanitizeText(req.body?.note ?? '', 500),
+      locationLabel: sanitizeText(req.body?.locationLabel ?? '', 160),
+    });
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json(result);
   });
 
   router.post('/orders/returns/:id/decision', staffAuthGuard, requirePermissions('orders.manage'), (req: AuthenticatedRequest, res) => {
@@ -4290,6 +4312,23 @@ export function createApiRouter() {
     store.published = !store.published;
     dbStore.save();
     res.json({ store });
+  });
+
+  router.put('/stores/:id/delivery-zones', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const rawZones = Array.isArray(req.body?.zones) ? req.body.zones : null;
+    if (!rawZones) { res.status(400).json({ error: 'Liste de zones requise.' }); return; }
+    const zones: DeliveryZone[] = rawZones.map((zone: Record<string, unknown>) => ({
+      id: sanitizeText(zone?.id ?? '', 80),
+      name: sanitizeText(zone?.name ?? '', 120),
+      city: sanitizeText(zone?.city ?? '', 100) || undefined,
+      region: sanitizeText(zone?.region ?? '', 100) || undefined,
+      serviceMinutes: Number(zone?.serviceMinutes),
+      active: zone?.active !== false,
+      fallback: Boolean(zone?.fallback),
+    }));
+    const result = dbStore.setDeliveryZones(req.staffUser!, String(req.params.id), zones);
+    if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    res.json(result);
   });
 
   router.get('/subscriptions', staffAuthGuard, requirePermissions('subscriptions.manage'), (_req, res) => {
